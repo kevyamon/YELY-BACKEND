@@ -79,9 +79,15 @@ const sendMail = async ({ to, subject, html, text }) => {
 const sendIdentitySubmittedToAdmin = async (adminEmail, adminName, driverData) => {
   const subject = `[YÉLY] Nouvelle demande de vérification d'identité - ${driverData.name || 'Chauffeur'}`;
   
-  const vehicleText = driverData.vehicle?.type
-    ? `${(driverData.vehicle.type || '').toUpperCase()} (${driverData.vehicle.model || 'Modèle non précisé'} - ${driverData.vehicle.plate || 'Non immatriculé'})`
-    : 'Non spécifié';
+  const vehicle = driverData.vehicle || {};
+  const colorOrModel = vehicle.color || (vehicle.model && vehicle.model.toLowerCase() !== (vehicle.type || '').toLowerCase() ? vehicle.model : '');
+  const vehicleDetails = [
+    colorOrModel ? `Couleur : ${colorOrModel}` : 'Couleur non renseignée',
+    `Plaque : ${vehicle.plate || 'Non immatriculée'}`
+  ].join(' — ');
+  const vehicleText = vehicle.type
+    ? `${vehicle.type.toUpperCase()} (${vehicleDetails})`
+    : (vehicle.color || vehicle.plate ? vehicleDetails : 'Non spécifié');
 
   const html = `
     <div style="font-family: Arial, sans-serif; background-color: #121418; color: #FFFFFF; padding: 24px; border-radius: 12px; max-width: 600px; margin: auto;">

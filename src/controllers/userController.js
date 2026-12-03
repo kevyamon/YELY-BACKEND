@@ -216,23 +216,32 @@ const updatePassword = async (req, res, next) => {
 const verifyIdentity = async (req, res, next) => {
   try {
     const userId = req.user._id;
-    const { vehicleType, vehicleModel, vehiclePlate, model, plate } = req.body;
+    const { vehicleType, vehicleModel, vehiclePlate, vehicleColor, model, plate, color } = req.body;
+    const normalizedType = vehicleType ? String(vehicleType).trim().toLowerCase() : '';
 
     if (req.user.role !== 'driver') {
       throw new AppError('Seuls les chauffeurs peuvent soumettre une vérification d\'identité.', 403);
     }
 
-    if (vehicleType && !['tvs', 'apsonic'].includes(vehicleType)) {
-      throw new AppError('Type de véhicule invalide. Doit être TVS ou apsonic.', 400);
+    if (normalizedType && !['tvs', 'apsonic'].includes(normalizedType)) {
+      throw new AppError('Type de véhicule invalide. Doit être TVS ou Apsonic.', 400);
     }
 
     const user = await User.findById(userId);
     if (!user) throw new AppError('Utilisateur introuvable.', 404);
 
     const updateData = {};
-    if (vehicleType) updateData['vehicle.type'] = vehicleType;
-    if (vehicleModel || model) updateData['vehicle.model'] = String(vehicleModel || model).trim();
-    if (vehiclePlate || plate) updateData['vehicle.plate'] = String(vehiclePlate || plate).trim();
+    if (normalizedType) updateData['vehicle.type'] = normalizedType;
+    const resolvedColor = vehicleColor || color;
+    const resolvedPlate = vehiclePlate || plate;
+    const resolvedModel = vehicleModel || model;
+    if (resolvedColor) updateData['vehicle.color'] = String(resolvedColor).trim();
+    if (resolvedPlate) updateData['vehicle.plate'] = String(resolvedPlate).trim();
+    if (resolvedModel) {
+      updateData['vehicle.model'] = String(resolvedModel).trim();
+    } else if (normalizedType) {
+      updateData['vehicle.model'] = normalizedType === 'apsonic' ? 'Apsonic' : 'TVS';
+    }
 
     // Upload sur Cloudinary si des fichiers sont fournis
     if (req.files) {
@@ -273,6 +282,8 @@ const verifyIdentity = async (req, res, next) => {
       { $set: updateData },
       { new: true, runValidators: true, select: '-password -__v' }
     );
+
+    try { await require('../config/redis').del(`auth:user:${userId}`); } catch (_) {}
 
     if (updateData.verificationStatus === 'pending') {
       try {

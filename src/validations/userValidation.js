@@ -24,7 +24,9 @@ const updateProfileSchema = z.object({
     .optional(),
 
   vehicle: z.object({
+    type: z.enum(['tvs', 'apsonic', 'salonie']).optional(),
     model: z.string().max(100).optional(),
+    color: z.string().max(60).optional(),
     plate: z.string().max(50).optional(),
   }).optional(),
 

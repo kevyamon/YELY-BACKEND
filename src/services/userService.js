@@ -39,12 +39,28 @@ const updateProfile = async (userId, updateData) => {
     }
   }
 
-  // CORRECTION SENIOR: Retrait de .populate() inutile
+  const setPayload = { ...updateData };
+  if (setPayload.vehicle && typeof setPayload.vehicle === 'object') {
+    const vehicleFields = setPayload.vehicle;
+    delete setPayload.vehicle;
+    for (const [key, val] of Object.entries(vehicleFields)) {
+      if (val !== undefined) {
+        setPayload[`vehicle.${key}`] = typeof val === 'string' ? val.trim() : val;
+      }
+    }
+  }
+
+  // CORRECTION SENIOR: Retrait de .populate() inutile et préservation des sous-champs vehicle.*
   const user = await User.findByIdAndUpdate(
     userId,
-    { $set: updateData },
+    { $set: setPayload },
     { new: true, runValidators: true, select: '-password -__v' }
   );
+
+  try {
+    const redisClient = require('../config/redis');
+    await redisClient.del(`auth:user:${userId}`);
+  } catch (_) {}
 
   await AuditLog.create({
     actor: userId,
