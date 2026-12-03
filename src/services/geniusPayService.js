@@ -155,11 +155,7 @@ class GeniusPayService {
         ? 502
         : 400;
 
-      const userMessage = gatewayCode
-        ? `Erreur passerelle (${gatewayCode}) : ${gatewayMsg}`
-        : (error.response?.data?.error?.message || error.response?.data?.message || 'Erreur lors de l’initialisation de la passerelle de paiement.');
-
-      throw new AppError(userMessage, httpStatus);
+      throw new AppError('Erreur lors de l’initialisation de la passerelle de paiement.', httpStatus);
     }
   }
 
