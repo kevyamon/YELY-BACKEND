@@ -75,15 +75,22 @@ const initializeAutomatedPayment = async (userId, { planId = PLAN_TYPES.MONTHLY,
   const delimiter = baseReturnUrl.includes('?') ? '&' : '?';
   const returnUrl = `${baseReturnUrl}${delimiter}reference=${encodeURIComponent(reference)}&platform=${encodeURIComponent(platform)}`;
 
+  const cleanPhone = (user.phone || '').replace(/\s+/g, '');
+  const cleanPhoneLocal = cleanPhone.replace(/[^a-zA-Z0-9]/g, '');
+  const trimmedEmail = typeof user.email === 'string' ? user.email.trim() : '';
+  const safeEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)
+    ? trimmedEmail
+    : `${cleanPhoneLocal || 'client'}@yely.ci`;
+
   const session = await geniusPayService.createPaymentSession({
     amount,
     reference,
     customer: {
-      name: user.name || 'Utilisateur Yely',
-      email: user.email || `${user.phone || 'client'}@yely.ci`,
-      phone: user.phone || ''
+      name: (user.name || 'Utilisateur Yély').trim(),
+      email: safeEmail,
+      phone: cleanPhone
     },
-    description: `Abonnement Passe Yely Mensuel (${amount} FCFA)`,
+    description: `Abonnement Passe Yély Mensuel (${amount} FCFA)`,
     returnUrl,
     metadata: {
       userId: user._id.toString(),

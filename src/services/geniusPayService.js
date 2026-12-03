@@ -9,29 +9,50 @@ const AppError = require('../utils/AppError');
 
 class GeniusPayService {
   constructor() {
-    this.baseUrl = process.env.GENIUSPAY_BASE_URL || 'https://pay.genius.ci/api/v1/merchant';
     this.fallbackUrl = 'https://geniuspay.ci/api/v1/merchant';
-    this.apiKey = process.env.GENIUSPAY_API_KEY || '';
-    this.apiSecret = process.env.GENIUSPAY_API_SECRET || '';
-    this.webhookSecret = process.env.GENIUSPAY_WEBHOOK_SECRET || this.apiSecret;
+  }
+
+  /**
+   * Lit dynamiquement la configuration GeniusPay (tolère les espaces résiduels dans .env)
+   */
+  _getConfig() {
+    return {
+      baseUrl: (process.env.GENIUSPAY_BASE_URL || 'https://pay.genius.ci/api/v1/merchant').trim().replace(/\/+$/, ''),
+      apiKey: (process.env.GENIUSPAY_API_KEY || '').trim(),
+      apiSecret: (process.env.GENIUSPAY_API_SECRET || '').trim(),
+      webhookSecret: (process.env.GENIUSPAY_WEBHOOK_SECRET || process.env.GENIUSPAY_API_SECRET || '').trim()
+    };
   }
 
   /**
    * Retourne les en-têtes HTTP authentifiés pour GeniusPay
    */
   _getHeaders() {
+    const { apiKey, apiSecret } = this._getConfig();
     const headers = {
       'Content-Type': 'application/json',
       'Accept': 'application/json'
     };
-    if (this.apiKey) {
-      headers['X-API-Key'] = this.apiKey;
-      headers['Authorization'] = `Bearer ${this.apiKey}`;
+    if (apiKey) {
+      headers['X-API-Key'] = apiKey;
+      headers['Authorization'] = `Bearer ${apiKey}`;
     }
-    if (this.apiSecret) {
-      headers['X-API-Secret'] = this.apiSecret;
+    if (apiSecret) {
+      headers['X-API-Secret'] = apiSecret;
     }
     return headers;
+  }
+
+  /**
+   * Extrait le message d'erreur réel renvoyé par GeniusPay (structure imbriquée error.message ou message)
+   */
+  _extractErrorMessage(error) {
+    const data = error.response?.data;
+    if (data?.error?.message) return data.error.message;
+    if (typeof data?.error === 'string') return data.error;
+    if (data?.message) return data.message;
+    if (Array.isArray(data?.errors) && data.errors[0]?.message) return data.errors[0].message;
+    return error.message || 'Erreur inconnue de la passerelle';
   }
 
   /**
@@ -40,12 +61,13 @@ class GeniusPayService {
    * @returns {Promise<Object>} Données de la session incluant l'URL de paiement
    */
   async createPaymentSession({ amount, reference, customer, description, returnUrl, callbackUrl, metadata = {} }) {
-    if (!this.apiKey) {
+    const { baseUrl, apiKey } = this._getConfig();
+    if (!apiKey) {
       logger.error('[GENIUSPAY] Clé API manquante dans la configuration serveur.');
       throw new AppError('Configuration du service de paiement indisponible.', 500);
     }
 
-    const webhookEndpoint = callbackUrl || `${process.env.BACKEND_URL || 'https://yely-backend-yzw4.onrender.com'}/api/subscriptions/webhook`;
+    const webhookEndpoint = callbackUrl || `${(process.env.BACKEND_URL || 'https://yely-backend-yzw4.onrender.com').trim().replace(/\/+$/, '')}/api/subscriptions/webhook`;
 
     const payload = {
       amount: Number(amount),
@@ -78,13 +100,15 @@ class GeniusPayService {
       
       let response;
       try {
-        response = await axios.post(`${this.baseUrl}/payments`, payload, {
+        response = await axios.post(`${baseUrl}/payments`, payload, {
           headers: this._getHeaders(),
           timeout: 15000
         });
       } catch (primaryErr) {
-        if (this.baseUrl !== this.fallbackUrl) {
-          logger.warn(`[GENIUSPAY] Échec sur endpoint primaire (${this.baseUrl}), tentative fallback (${this.fallbackUrl})`);
+        const primaryStatus = primaryErr.response?.status;
+        const shouldFallback = (!primaryStatus || primaryStatus >= 500) && baseUrl !== this.fallbackUrl;
+        if (shouldFallback) {
+          logger.warn(`[GENIUSPAY] Échec réseau/serveur sur endpoint primaire (${baseUrl}), tentative fallback (${this.fallbackUrl})`);
           response = await axios.post(`${this.fallbackUrl}/payments`, payload, {
             headers: this._getHeaders(),
             timeout: 15000
@@ -116,14 +140,26 @@ class GeniusPayService {
         raw: data
       };
     } catch (error) {
-      const errorMsg = error.response?.data?.message || error.message;
-      logger.error(`[GENIUSPAY_INIT_ERROR] Échec initialisation : ${errorMsg}`, {
+      if (error instanceof AppError) throw error;
+
+      const upstreamStatus = error.response?.status;
+      const gatewayCode = error.response?.data?.error?.code || error.response?.data?.code || null;
+      const gatewayMsg = this._extractErrorMessage(error);
+
+      logger.error(`[GENIUSPAY_INIT_ERROR] Échec initialisation (${upstreamStatus || 'NETWORK'}${gatewayCode ? ` - ${gatewayCode}` : ''}) : ${gatewayMsg}`, {
         response: error.response?.data
       });
-      throw new AppError(
-        error.response?.data?.message || 'Erreur lors de l’initialisation de la passerelle de paiement.',
-        error.response?.status || 502
-      );
+
+      // Ne jamais propager 401/403 de GeniusPay au client mobile (évite le déclenchement du refresh JWT)
+      const httpStatus = !upstreamStatus || upstreamStatus >= 500 || upstreamStatus === 401 || upstreamStatus === 403
+        ? 502
+        : 400;
+
+      const userMessage = gatewayCode
+        ? `Erreur passerelle (${gatewayCode}) : ${gatewayMsg}`
+        : (error.response?.data?.error?.message || error.response?.data?.message || 'Erreur lors de l’initialisation de la passerelle de paiement.');
+
+      throw new AppError(userMessage, httpStatus);
     }
   }
 
@@ -135,9 +171,9 @@ class GeniusPayService {
    * @returns {boolean} Vrai si la signature est 100% authentique
    */
   verifyWebhookSignature(signature, timestamp, rawBody) {
-    const secret = this.webhookSecret || this.apiSecret;
+    const { webhookSecret } = this._getConfig();
 
-    if (!secret || !signature || !timestamp || !rawBody) {
+    if (!webhookSecret || !signature || !timestamp || !rawBody) {
       logger.warn('[GENIUSPAY_WEBHOOK] Données de signature incomplètes pour vérification.');
       return false;
     }
@@ -147,7 +183,7 @@ class GeniusPayService {
       const dataToSign = `${timestamp}.${payloadString}`;
 
       const computedSignature = crypto
-        .createHmac('sha256', secret)
+        .createHmac('sha256', webhookSecret)
         .update(dataToSign)
         .digest('hex');
 
@@ -173,10 +209,11 @@ class GeniusPayService {
   async checkPaymentStatus(referenceOrId) {
     if (!referenceOrId) return null;
 
-    const urlsToTry = [
-      `${this.baseUrl}/payments/${referenceOrId}`,
+    const { baseUrl } = this._getConfig();
+    const urlsToTry = [...new Set([
+      `${baseUrl}/payments/${referenceOrId}`,
       `${this.fallbackUrl}/payments/${referenceOrId}`
-    ];
+    ])];
 
     for (const url of urlsToTry) {
       try {
