@@ -31,25 +31,15 @@ const calculateDistance = (coords1, coords2) => {
   return distance;
 };
 
-/**
- * Calcule le prix de livraison selon la distance (Spécifique petite ville).
- * Règle : 100 FCFA de base, 50 FCFA par km. Minimum 100, Maximum 300.
- * @param {number} distanceKm - Distance en kilomètres
- * @returns {number} Prix de livraison en FCFA
- */
-const calculateDeliveryPrice = (distanceKm) => {
-  const BASE_FEE = 100;
-  const PRICE_PER_KM = 50;
-  const MIN_PRICE = 100;
-  const MAX_PRICE = 300;
+const CONSTANTS = require('./constants');
 
-  const rawPrice = BASE_FEE + (distanceKm * PRICE_PER_KM);
-  
-  // Plafonds et planchers mathématiques
-  const finalPrice = Math.max(MIN_PRICE, Math.min(MAX_PRICE, rawPrice));
-  
-  // On s'assure de retourner un entier
-  return Math.round(finalPrice);
+/**
+ * Calcule le prix de livraison fixe unique pour Maféré.
+ * @returns {number} Prix de livraison fixe en FCFA (300 F par défaut)
+ */
+const calculateDeliveryPrice = () => {
+  const envPrice = parseInt(process.env.DELIVERY_FIXED_PRICE, 10);
+  return !isNaN(envPrice) && envPrice > 0 ? envPrice : CONSTANTS.FIXED_DELIVERY_PRICE_MAFERE;
 };
 
 module.exports = {

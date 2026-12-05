@@ -50,6 +50,9 @@ const CONSTANTS = {
     CARS: 'yely/cars'
   },
 
+  // Livraison Marketplace (Tarif fixe unique à Maféré en FCFA)
+  FIXED_DELIVERY_PRICE_MAFERE: 300,
+
   // Codes HTTP (pas de magic numbers)
   HTTP_STATUS: {
     OK: 200,

@@ -9,6 +9,7 @@ const User = require('../models/User');
 const { sendNotification } = require('./notificationService');
 const { sendEmail } = require('../utils/emailService');
 const AppError = require('../utils/AppError');
+const { calculateDeliveryPrice } = require('../utils/geoUtils');
 const logger = require('../config/logger');
 
 const createOrder = async (customerId, customerName, orderData, io) => {
@@ -49,8 +50,7 @@ const createOrder = async (customerId, customerName, orderData, io) => {
 
   const uniqueSellers = new Set(items.map(item => (item.sellerId || sellerId).toString()));
   const nbSellers = uniqueSellers.size;
-  let deliveryPrice = 100 + (nbSellers - 1) * 50;
-  if (deliveryPrice > 300) deliveryPrice = 300;
+  const deliveryPrice = calculateDeliveryPrice();
 
   const totalPrice = itemsPrice + deliveryPrice;
   logger.info(`[ORDER] Calc: Vendeurs=${nbSellers}, Livraison=${deliveryPrice}F, Total=${totalPrice}F`);

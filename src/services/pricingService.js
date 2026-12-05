@@ -5,6 +5,7 @@
 const Decimal = require('decimal.js');
 const Settings = require('../models/Settings');
 const AppError = require('../utils/AppError');
+const { calculateDeliveryPrice } = require('../utils/geoUtils');
 
 Decimal.set({ precision: 20, rounding: Decimal.ROUND_HALF_UP });
 
@@ -111,30 +112,15 @@ const generatePriceOptions = async (originCoords, destCoords, distanceKm, passen
   const count = Math.max(1, Math.min(6, Number(passengersCount) || 1));
 
   if (isDelivery) {
-    // LOGIQUE DE LIVRAISON DE PROXIMITÉ (PETITE VILLE)
-    const dist = Number(distanceKm) || 1;
-    const ecoPrice = Math.min(250, Math.max(100, Math.round(100 + dist * 30)));
-    const stdPrice = Math.min(275, ecoPrice + 25);
-    const premPrice = Math.min(300, ecoPrice + 50);
-
+    const fixedDeliveryPrice = calculateDeliveryPrice();
     return {
       startZone: 'C',
       endZone: 'C',
       options: [
         {
-          label: 'ECO',
-          amount: ecoPrice,
-          description: 'Livraison standard (économique)'
-        },
-        {
           label: 'STANDARD',
-          amount: stdPrice,
-          description: 'Livraison prioritaire'
-        },
-        {
-          label: 'PREMIUM',
-          amount: premPrice,
-          description: 'Livraison express ou colis volumineux (max 300 FCFA)'
+          amount: fixedDeliveryPrice,
+          description: 'Tarif de livraison fixe partout à Maféré'
         }
       ]
     };
