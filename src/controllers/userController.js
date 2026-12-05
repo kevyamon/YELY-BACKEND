@@ -232,9 +232,9 @@ const verifyIdentity = async (req, res, next) => {
 
     const updateData = {};
     if (normalizedType) updateData['vehicle.type'] = normalizedType;
-    const resolvedColor = vehicleColor || color;
-    const resolvedPlate = vehiclePlate || plate;
     const resolvedModel = vehicleModel || model;
+    const resolvedColor = vehicleColor || color || (resolvedModel && !['tvs', 'apsonic'].includes(String(resolvedModel).trim().toLowerCase()) ? resolvedModel : '');
+    const resolvedPlate = vehiclePlate || plate;
     if (resolvedColor) updateData['vehicle.color'] = String(resolvedColor).trim();
     if (resolvedPlate) updateData['vehicle.plate'] = String(resolvedPlate).trim();
     if (resolvedModel) {
@@ -242,6 +242,9 @@ const verifyIdentity = async (req, res, next) => {
     } else if (normalizedType) {
       updateData['vehicle.model'] = normalizedType === 'apsonic' ? 'Apsonic' : 'TVS';
     }
+
+    const logger = require('../config/logger');
+    logger.info(`[VERIFY_IDENTITY] Soumission chauffeur ${userId} - bodyKeys=[${Object.keys(req.body || {}).join(',')}] type=${normalizedType || 'none'} hasColor=${Boolean(resolvedColor)} hasPlate=${Boolean(resolvedPlate)}`);
 
     // Upload sur Cloudinary si des fichiers sont fournis
     if (req.files) {
