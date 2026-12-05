@@ -40,8 +40,8 @@ router.get('/', async (req, res) => {
       ? process.env.FORCE_UPDATE === 'true'
       : Boolean(settings?.mandatoryUpdate);
 
-    const updateTitle = process.env.UPDATE_TITLE || 'Mise a jour disponible';
-    const updateMessage = process.env.UPDATE_MESSAGE || 'Une nouvelle version de Yely est disponible sur le Play Store avec des ameliorations importantes.';
+    const updateTitle = process.env.UPDATE_TITLE || 'Mise à jour disponible';
+    const updateMessage = process.env.UPDATE_MESSAGE || 'Une nouvelle version de Yély est disponible sur le Play Store avec des améliorations importantes.';
     const storeUrl = process.env.STORE_URL || settings?.updateUrl || 'https://play.google.com/store/apps/details?id=com.yely.app';
 
     return res.status(CONSTANTS.HTTP_STATUS.OK).json({

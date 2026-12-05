@@ -112,6 +112,8 @@ const userSchema = new mongoose.Schema({
   address: { type: String, default: '' },
 
   fcmToken: { type: String, default: null, select: false },
+  appVersionCode: { type: Number, default: 0, index: true },
+  appPlatform: { type: String, enum: ['android', 'ios', 'web', null], default: null },
   
   isAvailable: { type: Boolean, default: false, index: true },
 
@@ -158,6 +160,7 @@ const userSchema = new mongoose.Schema({
 });
 
 userSchema.index({ currentLocation: '2dsphere' });
+userSchema.index({ isDeleted: 1, isBanned: 1, appVersionCode: 1 });
 
 userSchema.methods.syncSubscription = function() {
   if (!this.subscription || (this.role !== 'driver' && this.role !== 'seller')) return false;

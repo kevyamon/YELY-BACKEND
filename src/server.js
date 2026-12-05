@@ -301,6 +301,12 @@ const startServer = async () => {
     
     server.listen(env.PORT, '0.0.0.0', () => {
       logger.info(`[SERVER] Serveur Yely actif sur 0.0.0.0:${env.PORT}`);
+      setTimeout(() => {
+        const { notifyOutdatedUsersIfNeeded } = require('./services/versionPushService');
+        notifyOutdatedUsersIfNeeded(io).catch((pushErr) => {
+          logger.error(`[VERSION_PUSH] Erreur diffusion : ${pushErr.message}`);
+        });
+      }, 4000);
     });
   } catch (err) {
     logger.error(`[SERVER] Echec critique au demarrage : ${err.message}`);

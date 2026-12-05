@@ -211,8 +211,13 @@ const updateAvailability = async (req, res, next) => {
 
 const updateFcmToken = async (req, res, next) => {
   try {
-    const { fcmToken } = req.body;
-    await User.findByIdAndUpdate(req.user._id, { fcmToken });
+    const { fcmToken, appVersionCode, versionCode, platform } = req.body;
+    const updateFields = {};
+    if (fcmToken) updateFields.fcmToken = String(fcmToken).trim();
+    const parsedCode = parseInt(appVersionCode ?? versionCode, 10);
+    if (!isNaN(parsedCode) && parsedCode > 0) updateFields.appVersionCode = parsedCode;
+    if (platform && ['android', 'ios', 'web'].includes(String(platform).toLowerCase())) updateFields.appPlatform = String(platform).toLowerCase();
+    if (Object.keys(updateFields).length > 0) await User.findByIdAndUpdate(req.user._id, { $set: updateFields });
     return successResponse(res, null, "Token système mis à jour", 200);
   } catch (error) {
     return next(error);

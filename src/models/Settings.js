@@ -35,6 +35,7 @@ const settingsSchema = new mongoose.Schema({
   latestVersion: { type: String, default: "1.7.0", trim: true },
   latestVersionCode: { type: Number, default: 22 },
   minVersionCode: { type: Number, default: 22 },
+  lastNotifiedVersionCode: { type: Number, default: 0 },
   mandatoryUpdate: { type: Boolean, default: true },
   isOta: { type: Boolean, default: false },
   updateUrl: { type: String, default: "https://play.google.com/store/apps/details?id=com.yely.app", trim: true },
