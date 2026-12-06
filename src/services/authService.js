@@ -211,6 +211,10 @@ const updateAvailability = async (userId, isAvailable) => {
   if (user.isDeleted) throw new AppError('Action impossible sur un compte supprime.', 403);
   if (user.isBanned) throw new AppError(`Compte suspendu: ${user.banReason || 'Acces restreint.'}`, 403);
 
+  if (isAvailable && user.role === 'driver' && !['tvs', 'apsonic', 'salonie'].includes(user.vehicle?.type)) {
+    throw new AppError("Veuillez d'abord sélectionner votre type de véhicule (TVS 4 places ou Apsonic 6 places) avant de passer en ligne.", 400);
+  }
+
   return await User.findByIdAndUpdate(userId, { isAvailable }, { new: true, runValidators: false });
 };
 

@@ -111,7 +111,7 @@ const findAvailableDriversNear = async (coordinates, maxDistanceMeters, forfait,
         query['vehicle.type'] = 'apsonic';
       } else {
         // 1 à 4 passagers -> TVS (ou Salonie historique) ou Apsonic
-        query['vehicle.type'] = { $in: ['tvs', 'apsonic', 'salonie', null, ''] };
+        query['vehicle.type'] = { $in: ['tvs', 'apsonic', 'salonie'] };
       }
     }
   }

@@ -47,7 +47,18 @@ const updateProfile = async (userId, updateData) => {
     delete setPayload.vehicle;
     for (const [key, val] of Object.entries(vehicleFields)) {
       if (val !== undefined) {
-        setPayload[`vehicle.${key}`] = typeof val === 'string' ? val.trim() : val;
+        if (key === 'type') {
+          const normalizedType = String(val).trim().toLowerCase();
+          if (!['tvs', 'apsonic', 'salonie'].includes(normalizedType)) {
+            throw new AppError('Type de véhicule invalide (TVS ou Apsonic attendu).', 400);
+          }
+          setPayload['vehicle.type'] = normalizedType;
+          if (!vehicleFields.model) {
+            setPayload['vehicle.model'] = normalizedType === 'apsonic' ? 'Apsonic' : 'TVS';
+          }
+        } else {
+          setPayload[`vehicle.${key}`] = typeof val === 'string' ? val.trim() : val;
+        }
       }
     }
   }
