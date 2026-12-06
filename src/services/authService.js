@@ -209,10 +209,7 @@ const updateAvailability = async (userId, isAvailable) => {
   const user = await User.findById(userId);
   if (!user) throw new AppError('Utilisateur introuvable.', 404);
   if (user.isDeleted) throw new AppError('Action impossible sur un compte supprime.', 403);
-
-  if (isAvailable && user.role === 'driver' && user.verificationStatus !== 'approved') {
-    throw new AppError("Votre identité et votre véhicule doivent être approuvés pour vous mettre en ligne.", 403);
-  }
+  if (user.isBanned) throw new AppError(`Compte suspendu: ${user.banReason || 'Acces restreint.'}`, 403);
 
   return await User.findByIdAndUpdate(userId, { isAvailable }, { new: true, runValidators: false });
 };

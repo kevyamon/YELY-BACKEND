@@ -40,6 +40,7 @@ const lockRide = async (req, res, next) => {
       driverProfilePicture: req.user.profilePicture,
       driverLocation: req.user.currentLocation,
       vehicle: req.user.vehicle,
+      driverVerificationStatus: req.user.verificationStatus || 'none',
       price: ride.price,
       proposedPrice: ride.proposedPrice,
       origin: ride.origin,
@@ -136,6 +137,7 @@ const submitPrice = async (req, res, next) => {
           name: req.user.name,
           phone: req.user.phone,
           vehicle: req.user.vehicle,
+          verificationStatus: req.user.verificationStatus || 'none',
           location: req.user.currentLocation,
           profilePicture: req.user.profilePicture
         }
@@ -202,7 +204,7 @@ const finalizeRide = async (req, res, next) => {
     const io = req.app.get('socketio');
 
     if (result.status === 'ACCEPTED') {
-      await result.ride.populate('driver', 'name phone vehicle currentLocation profilePicture');
+      await result.ride.populate('driver', 'name phone vehicle currentLocation profilePicture verificationStatus');
       const driver = result.ride.driver;
 
       io.to(driver._id.toString()).emit('proposal_accepted', {
@@ -244,6 +246,7 @@ const finalizeRide = async (req, res, next) => {
           name: driver.name, 
           phone: driver.phone, 
           vehicle: driver.vehicle, 
+          verificationStatus: driver.verificationStatus || 'none',
           location: driver.currentLocation,
           profilePicture: driver.profilePicture 
         } 

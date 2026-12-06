@@ -70,7 +70,7 @@ const getCurrentRide = async (req, res, next) => {
 
     const currentRide = await Ride.findOne(query)
       .populate('rider', 'name phone profilePicture')
-      .populate('driver', 'name phone vehicle currentLocation profilePicture')
+      .populate('driver', 'name phone vehicle currentLocation profilePicture verificationStatus')
       .populate('collectionPoints.seller', 'name phone profilePicture address')
       .populate('orderId', '_id status itemsPrice deliveryPrice totalPrice cashCollectedByDriver settlementStatus')
       .lean();
@@ -95,6 +95,8 @@ const getCurrentRide = async (req, res, next) => {
       driverPhone: currentRide.driver?.phone,
       driverProfilePicture: currentRide.driver?.profilePicture,
       driverLocation: currentRide.driver?.currentLocation,
+      vehicle: currentRide.driver?.vehicle || null,
+      driverVerificationStatus: currentRide.driver?.verificationStatus || 'none',
     };
 
     return successResponse(res, formattedRide, 'Course en cours recuperee');
@@ -108,7 +110,7 @@ const getRideById = async (req, res, next) => {
     const { id } = req.params;
     const ride = await Ride.findById(id)
       .populate('rider', 'name phone profilePicture')
-      .populate('driver', 'name phone vehicle currentLocation profilePicture')
+      .populate('driver', 'name phone vehicle currentLocation profilePicture verificationStatus')
       .populate('collectionPoints.seller', 'name phone profilePicture address')
       .populate('orderId', '_id status itemsPrice deliveryPrice totalPrice cashCollectedByDriver settlementStatus')
       .lean();
@@ -133,6 +135,8 @@ const getRideById = async (req, res, next) => {
       driverPhone: ride.driver?.phone,
       driverProfilePicture: ride.driver?.profilePicture,
       driverLocation: ride.driver?.currentLocation,
+      vehicle: ride.driver?.vehicle || null,
+      driverVerificationStatus: ride.driver?.verificationStatus || 'none',
     };
 
     return successResponse(res, formattedRide, 'Course récupérée avec succès');

@@ -76,7 +76,7 @@ const findAvailableDriversNear = async (coordinates, maxDistanceMeters, forfait,
   const query = {
     role: 'driver',
     isBanned: false,
-    verificationStatus: 'approved' // Uniquement les chauffeurs approuvés par l'administration
+    isDeleted: { $ne: true } // Tout chauffeur actif et non banni (vérification d'identité non bloquante)
   };
 
   // Pooling intelligent: Si la course demandée est ECO, on inclut aussi les chauffeurs occupés (isAvailable: false)
@@ -111,7 +111,7 @@ const findAvailableDriversNear = async (coordinates, maxDistanceMeters, forfait,
         query['vehicle.type'] = 'apsonic';
       } else {
         // 1 à 4 passagers -> TVS (ou Salonie historique) ou Apsonic
-        query['vehicle.type'] = { $in: ['tvs', 'apsonic', 'salonie'] };
+        query['vehicle.type'] = { $in: ['tvs', 'apsonic', 'salonie', null, ''] };
       }
     }
   }
