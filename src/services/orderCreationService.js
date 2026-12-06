@@ -11,6 +11,7 @@ const { sendEmail } = require('../utils/emailService');
 const AppError = require('../utils/AppError');
 const { calculateDeliveryPrice } = require('../utils/geoUtils');
 const { isSellerMarketplaceEligible } = require('../utils/productHelpers');
+const { computeShopOpenState } = require('../utils/shopStatusHelper');
 const { generateDistinctOrderCodes, sanitizeOrderForUser } = require('../utils/orderCodeHelper');
 const logger = require('../config/logger');
 
@@ -24,6 +25,14 @@ const createOrder = async (customerId, customerName, orderData, io) => {
     throw new AppError("Cette boutique n'est plus disponible pour recevoir des commandes.", 404);
   }
 
+  const mainShopState = computeShopOpenState(seller);
+  if (!mainShopState.isShopOpen) {
+    throw new AppError(
+      `Cette boutique est fermée pour le moment${mainShopState.nextOpeningLabel ? ` (${mainShopState.nextOpeningLabel})` : ''}. Vous pourrez commander à sa réouverture.`,
+      400
+    );
+  }
+
   if (!seller.currentLocation || 
       !seller.currentLocation.coordinates || 
       (seller.currentLocation.coordinates[0] === 0 && seller.currentLocation.coordinates[1] === 0)) {
@@ -34,9 +43,12 @@ const createOrder = async (customerId, customerName, orderData, io) => {
   const validatedItems = [];
 
   for (const item of items) {
-    const product = await Product.findById(item.product || item.id).populate('seller', 'role isBanned isDeleted');
+    const product = await Product.findById(item.product || item.id).populate('seller', 'role isBanned isDeleted shopStatus');
     if (!product || !product.isActive || product.isSoldOut || !isSellerMarketplaceEligible(product.seller)) {
       throw new AppError(`Produit ${item.name || 'indéfini'} indisponible ou boutique suspendue`, 400);
+    }
+    if (!computeShopOpenState(product.seller).isShopOpen) {
+      throw new AppError(`La boutique proposant « ${product.name} » est actuellement fermée.`, 400);
     }
     
     if (product.manageStock && product.stockCount < item.quantity) {

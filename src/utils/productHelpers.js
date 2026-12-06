@@ -3,6 +3,7 @@
 // STANDARD: Industriel / Bank Grade
 
 const mongoose = require('mongoose');
+const { computeShopOpenState } = require('./shopStatusHelper');
 
 const ACTIVE_SELLER_FILTER = {
   role: 'seller',
@@ -23,11 +24,13 @@ const sanitizePublicProductSeller = (productDoc) => {
   if (!productDoc) return productDoc;
   const obj = typeof productDoc.toObject === 'function' ? productDoc.toObject() : { ...productDoc };
   if (obj.seller && typeof obj.seller === 'object') {
+    const shopLiveStatus = computeShopOpenState(obj.seller);
     obj.seller = {
       _id: obj.seller._id,
       name: obj.seller.name,
       profilePicture: obj.seller.profilePicture,
-      rating: obj.seller.rating
+      rating: obj.seller.rating,
+      shopLiveStatus
     };
   }
   return obj;

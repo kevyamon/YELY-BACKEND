@@ -25,6 +25,7 @@ router.patch('/update-profile', userController.updateProfile);
 router.patch('/update-password', validate(updatePasswordSchema), userController.updatePassword);
 router.patch('/update-availability', requireActiveSubscription, userController.updateAvailability);
 router.patch('/update-shop-location', requireActiveSubscription, userController.updateShopLocation);
+router.patch('/shop-status', userController.updateShopStatus);
 
 // Nouvelles routes d'Étape 1
 router.patch('/profile-picture', uploadProfilePic, validateFileSignature, userController.uploadProfilePicture);

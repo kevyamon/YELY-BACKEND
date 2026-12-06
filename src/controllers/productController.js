@@ -37,7 +37,7 @@ exports.getAllProducts = async (req, res, next) => {
 
     const query = buildProductQuery(req.query, req.user, eligibleSellerIds);
 
-    let queryBuilder = Product.find(query).populate('seller', 'name profilePicture rating role isBanned isDeleted');
+    let queryBuilder = Product.find(query).populate('seller', 'name profilePicture rating role isBanned isDeleted shopStatus');
 
     if (popular === 'true') {
       queryBuilder = queryBuilder.sort('-salesCount -rating');
@@ -89,7 +89,7 @@ exports.getProduct = async (req, res, next) => {
   try {
     const product = await Product.findById(req.params.id).populate(
       'seller',
-      'name profilePicture rating role isBanned isDeleted'
+      'name profilePicture rating role isBanned isDeleted shopStatus'
     );
 
     if (!product) {

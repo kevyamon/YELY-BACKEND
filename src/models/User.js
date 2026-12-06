@@ -63,6 +63,28 @@ const userSchema = new mongoose.Schema({
     sparse: true,
     index: true
   },
+  shopStatus: {
+    mode: {
+      type: String,
+      enum: ['auto', 'manual_open', 'manual_closed'],
+      default: 'manual_open'
+    },
+    manualClosedReason: {
+      type: String,
+      default: '',
+      maxlength: 120
+    },
+    scheduleEnabled: {
+      type: Boolean,
+      default: false
+    },
+    weeklyHours: [{
+      day: { type: Number, min: 0, max: 6, required: true },
+      isOpen: { type: Boolean, default: true },
+      openTime: { type: String, default: '08:00' },
+      closeTime: { type: String, default: '21:00' }
+    }]
+  },
   role: {
     type: String,
     enum: {

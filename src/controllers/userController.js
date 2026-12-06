@@ -12,6 +12,7 @@ const { successResponse } = require('../utils/responseHandler');
 const AppError = require('../utils/AppError');
 const { getOrCreateSellerSlug } = require('./userShareController');
 const { ACTIVE_SELLER_FILTER } = require('../utils/productHelpers');
+const { computeShopOpenState, validateAndNormalizeWeeklyHours } = require('../utils/shopStatusHelper');
 
 const getProfile = async (req, res, next) => {
   try {
@@ -19,7 +20,11 @@ const getProfile = async (req, res, next) => {
     if (user && user.role === 'seller' && !user.shopSlug) {
       await getOrCreateSellerSlug(user);
     }
-    return successResponse(res, user, 'Profil recupere');
+    const payload = typeof user?.toObject === 'function' ? user.toObject() : { ...user };
+    if (payload.role === 'seller') {
+      payload.shopLiveStatus = computeShopOpenState(payload);
+    }
+    return successResponse(res, payload, 'Profil recupere');
   } catch (error) {
     return next(error);
   }
@@ -160,6 +165,82 @@ const updateShopLocation = async (req, res, next) => {
   }
 };
 
+const updateShopStatus = async (req, res, next) => {
+  try {
+    if (req.user.role !== 'seller') {
+      throw new AppError('Seuls les vendeurs peuvent gérer le statut de leur boutique.', 403);
+    }
+
+    const user = await User.findById(req.user._id);
+    if (!user) throw new AppError('Utilisateur introuvable.', 404);
+
+    const { mode, scheduleEnabled, weeklyHours, manualClosedReason } = req.body || {};
+    const currentStatus = user.shopStatus || {};
+
+    const nextScheduleEnabled =
+      scheduleEnabled !== undefined ? Boolean(scheduleEnabled) : Boolean(currentStatus.scheduleEnabled);
+
+    const allowedModes = ['auto', 'manual_open', 'manual_closed'];
+    let nextMode = allowedModes.includes(mode) ? mode : (currentStatus.mode || 'manual_open');
+    if (!nextScheduleEnabled && nextMode === 'auto') {
+      nextMode = 'manual_open';
+    }
+
+    const nextWeeklyHours =
+      weeklyHours !== undefined
+        ? validateAndNormalizeWeeklyHours(weeklyHours)
+        : validateAndNormalizeWeeklyHours(currentStatus.weeklyHours);
+
+    const nextReason =
+      manualClosedReason !== undefined
+        ? String(manualClosedReason || '').trim().slice(0, 120)
+        : (currentStatus.manualClosedReason || '');
+
+    user.shopStatus = {
+      mode: nextMode,
+      scheduleEnabled: nextScheduleEnabled,
+      weeklyHours: nextWeeklyHours,
+      manualClosedReason: nextMode === 'manual_closed' ? nextReason : ''
+    };
+
+    await user.save({ validateBeforeSave: false });
+
+    try {
+      const redisClient = require('../config/redis');
+      await redisClient.del(`auth:user:${user._id}`);
+    } catch (_) {}
+
+    const userObj = user.toObject();
+    delete userObj.password;
+    delete userObj.__v;
+    const shopLiveStatus = computeShopOpenState(userObj);
+    userObj.shopLiveStatus = shopLiveStatus;
+
+    const io = req.app.get('socketio');
+    if (io) {
+      io.emit('shop_status_updated', {
+        sellerId: user._id.toString(),
+        shopStatus: userObj.shopStatus,
+        shopLiveStatus
+      });
+    }
+
+    return successResponse(
+      res,
+      {
+        user: userObj,
+        shopStatus: userObj.shopStatus,
+        shopLiveStatus
+      },
+      shopLiveStatus.isShopOpen
+        ? 'Votre boutique est maintenant ouverte.'
+        : 'Votre boutique est maintenant fermée.'
+    );
+  } catch (error) {
+    return next(error);
+  }
+};
+
 const getSellers = async (req, res, next) => {
   try {
     const { search } = req.query;
@@ -167,11 +248,13 @@ const getSellers = async (req, res, next) => {
     if (search) {
       query.name = { $regex: search.trim(), $options: 'i' };
     }
-    const sellers = await User.find(query).select('name profilePicture rating');
+    const sellers = await User.find(query).select('name profilePicture rating shopStatus');
     const sellersWithCount = await Promise.all(sellers.map(async (seller) => {
       const count = await Product.countDocuments({ seller: seller._id, isActive: true });
+      const obj = seller.toObject();
       return {
-        ...seller.toObject(),
+        ...obj,
+        shopLiveStatus: computeShopOpenState(obj),
         productCount: count
       };
     }));
@@ -193,7 +276,7 @@ const getSellerProfile = async (req, res, next) => {
       query.shopSlug = idOrSlug;
     }
 
-    const seller = await User.findOne(query).select('name profilePicture rating email phone shopSlug');
+    const seller = await User.findOne(query).select('name profilePicture rating email phone shopSlug shopStatus role isBanned isDeleted');
     if (!seller) {
       throw new AppError('Vendeur introuvable', 404);
     }
@@ -201,8 +284,11 @@ const getSellerProfile = async (req, res, next) => {
       await getOrCreateSellerSlug(seller);
     }
     const count = await Product.countDocuments({ seller: seller._id, isActive: true });
+    const sellerObj = seller.toObject();
+    const shopLiveStatus = computeShopOpenState(sellerObj);
     return successResponse(res, {
-      ...seller.toObject(),
+      ...sellerObj,
+      shopLiveStatus,
       productCount: count
     }, 'Profil vendeur récupéré');
   } catch (error) {
@@ -335,6 +421,7 @@ module.exports = {
   deleteAccount,
   updateAvailability,
   updateShopLocation,
+  updateShopStatus,
   getSellers,
   getSellerProfile,
   updatePassword,
