@@ -56,6 +56,10 @@ const protect = async (req, res, next) => {
       throw new AppError('L\'utilisateur appartenant à ce token n\'existe plus.', 401);
     }
 
+    if (user.isDeleted) {
+      throw new AppError('Ce compte a été supprimé.', 401);
+    }
+
     if (user.isBanned) {
       logger.warn(`[AUTH BAN] Tentative d'accès par utilisateur banni: ${user.email}`);
       throw new AppError(`Compte suspendu: ${user.banReason || 'Raison non spécifiée'}`, 403);
@@ -106,9 +110,9 @@ const optionalAuth = async (req, res, next) => {
       return next();
     }
 
-    const user = await User.findById(decoded.userId).select('name email role isBanned').lean();
+    const user = await User.findById(decoded.userId).select('name email role isBanned isDeleted').lean();
 
-    if (user && !user.isBanned) {
+    if (user && !user.isBanned && !user.isDeleted) {
       req.user = user;
     }
     next();

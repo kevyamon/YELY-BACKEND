@@ -10,6 +10,7 @@ const { sendNotification } = require('./notificationService');
 const { sendEmail } = require('../utils/emailService');
 const AppError = require('../utils/AppError');
 const { calculateDeliveryPrice } = require('../utils/geoUtils');
+const { isSellerMarketplaceEligible } = require('../utils/productHelpers');
 const { generateDistinctOrderCodes, sanitizeOrderForUser } = require('../utils/orderCodeHelper');
 const logger = require('../config/logger');
 
@@ -19,7 +20,9 @@ const createOrder = async (customerId, customerName, orderData, io) => {
   if (!items || items.length === 0) throw new AppError('Le panier est vide', 400);
 
   const seller = await User.findById(sellerId);
-  if (!seller) throw new AppError('Vendeur introuvable', 404);
+  if (!isSellerMarketplaceEligible(seller)) {
+    throw new AppError("Cette boutique n'est plus disponible pour recevoir des commandes.", 404);
+  }
 
   if (!seller.currentLocation || 
       !seller.currentLocation.coordinates || 
@@ -31,9 +34,9 @@ const createOrder = async (customerId, customerName, orderData, io) => {
   const validatedItems = [];
 
   for (const item of items) {
-    const product = await Product.findById(item.product || item.id);
-    if (!product || product.isSoldOut) {
-      throw new AppError(`Produit ${item.name || 'indéfini'} indisponible`, 400);
+    const product = await Product.findById(item.product || item.id).populate('seller', 'role isBanned isDeleted');
+    if (!product || !product.isActive || product.isSoldOut || !isSellerMarketplaceEligible(product.seller)) {
+      throw new AppError(`Produit ${item.name || 'indéfini'} indisponible ou boutique suspendue`, 400);
     }
     
     if (product.manageStock && product.stockCount < item.quantity) {

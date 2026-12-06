@@ -1,15 +1,51 @@
 // src/utils/productHelpers.js
-// HELPERS PRODUITS - Construction de requêtes et mapping de catégories
+// HELPERS PRODUITS - Construction de requêtes, éligibilité vendeur et mapping de catégories
 // STANDARD: Industriel / Bank Grade
 
-const buildProductQuery = (queryParams, reqUser) => {
+const mongoose = require('mongoose');
+
+const ACTIVE_SELLER_FILTER = {
+  role: 'seller',
+  isBanned: { $ne: true },
+  isDeleted: { $ne: true }
+};
+
+const isSellerMarketplaceEligible = (seller) => {
+  if (!seller || typeof seller !== 'object') return false;
+  return seller.role === 'seller' && !seller.isBanned && !seller.isDeleted;
+};
+
+const getEligibleSellerIds = async (UserModel) => {
+  return UserModel.find(ACTIVE_SELLER_FILTER).distinct('_id');
+};
+
+const sanitizePublicProductSeller = (productDoc) => {
+  if (!productDoc) return productDoc;
+  const obj = typeof productDoc.toObject === 'function' ? productDoc.toObject() : { ...productDoc };
+  if (obj.seller && typeof obj.seller === 'object') {
+    obj.seller = {
+      _id: obj.seller._id,
+      name: obj.seller.name,
+      profilePicture: obj.seller.profilePicture,
+      rating: obj.seller.rating
+    };
+  }
+  return obj;
+};
+
+const buildProductQuery = (queryParams, reqUser, eligibleSellerIds = null) => {
   const { category, seller, search } = queryParams;
   const query = { isActive: true };
 
   if (category) query.category = category;
-  
-  if (seller) {
+
+  if (seller && mongoose.Types.ObjectId.isValid(seller)) {
     query.seller = seller;
+  } else if (Array.isArray(eligibleSellerIds)) {
+    const filteredIds = reqUser
+      ? eligibleSellerIds.filter((id) => id.toString() !== reqUser._id.toString())
+      : eligibleSellerIds;
+    query.seller = { $in: filteredIds };
   } else if (reqUser) {
     query.seller = { $ne: reqUser._id };
   }
@@ -17,7 +53,7 @@ const buildProductQuery = (queryParams, reqUser) => {
   if (search) {
     const cleanSearch = search.trim();
     const lowerSearch = cleanSearch.toLowerCase();
-    
+
     const CATEGORY_MAP = {
       'nourriture': 'Food',
       'food': 'Food',
@@ -69,5 +105,9 @@ const buildProductQuery = (queryParams, reqUser) => {
 };
 
 module.exports = {
+  ACTIVE_SELLER_FILTER,
+  isSellerMarketplaceEligible,
+  getEligibleSellerIds,
+  sanitizePublicProductSeller,
   buildProductQuery
 };

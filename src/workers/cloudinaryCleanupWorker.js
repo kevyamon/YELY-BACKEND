@@ -9,6 +9,8 @@ const Report = require('../models/Report'); // AJOUT SENIOR: On importe le modè
 const User = require('../models/User');
 const Ride = require('../models/Ride');
 const Order = require('../models/Order');
+const Product = require('../models/Product');
+const POI = require('../models/POI');
 const logger = require('../config/logger');
 const { env } = require('../config/env');
 
@@ -164,6 +166,8 @@ const startCloudinaryCleanupWorker = () => {
                   }
                 }
               }
+              await Product.deleteMany({ seller: user._id }).catch(() => {});
+              await POI.deleteMany({ sellerId: user._id }).catch(() => {});
               await User.findByIdAndDelete(user._id);
               userDeletedCount++;
             } catch (e) {
@@ -171,6 +175,13 @@ const startCloudinaryCleanupWorker = () => {
             }
           }
           logger.info(`[WORKER] Purge comptes soft-supprimés : ${userDeletedCount} utilisateurs retirés définitivement.`);
+
+          // B2. Purge automatique des articles orphelins (vendeur supprimé en DB)
+          const existingUserIds = await User.distinct('_id');
+          const orphanProductsRes = await Product.deleteMany({ seller: { $nin: existingUserIds } });
+          if (orphanProductsRes.deletedCount > 0) {
+            logger.info(`[WORKER] Purge produits orphelins : ${orphanProductsRes.deletedCount} articles supprimés.`);
+          }
 
           // C. Double-sécurité : Suppression des courses abandonnées/annulées
           const ridesRes = await Ride.deleteMany({

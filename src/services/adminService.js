@@ -7,6 +7,7 @@ const Transaction = require('../models/Transaction');
 const Settings = require('../models/Settings');
 const AuditLog = require('../models/AuditLog');
 const Ride = require('../models/Ride');
+const POI = require('../models/POI');
 const AppError = require('../utils/AppError');
 const mongoose = require('mongoose');
 const redisClient = require('../config/redis');
@@ -71,6 +72,10 @@ const toggleUserBan = async (userId, reason, requesterId) => {
   user.banReason = user.isBanned ? reason : '';
   if (user.isBanned) user.isAvailable = false;
   await user.save();
+
+  if (user.role === 'seller') {
+    await POI.updateMany({ sellerId: user._id }, { $set: { isActive: !user.isBanned } }).catch(() => {});
+  }
 
   await logSystemAction(requesterId, user.isBanned ? 'BAN_USER' : 'UNBAN_USER', user._id, reason);
   try { await redisClient.del(`auth:user:${user._id}`); } catch(e) {}

@@ -43,7 +43,13 @@ exports.toggleUserBan = async (req, res) => {
     
     try {
       const io = req.app.get('socketio');
-      if (io) io.to(userId.toString()).emit(user.isBanned ? 'user_banned' : 'user_unbanned', { reason });
+      if (io) {
+        io.to(userId.toString()).emit(user.isBanned ? 'user_banned' : 'user_unbanned', { reason });
+        if (user.role === 'seller') {
+          io.emit('marketplace_updated', { sellerId: user._id, isBanned: user.isBanned });
+          io.emit('poi_updated', { action: 'refresh' });
+        }
+      }
     } catch (e) { logger.warn(`[SOCKET] Echec: ${e.message}`); }
 
     logger.warn(`[AUDIT BAN] ${req.user.email} toggled ban on ${user.email}.`);

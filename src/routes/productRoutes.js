@@ -11,7 +11,7 @@ const router = express.Router();
 // Routes publiques
 router.get('/', optionalAuth, productController.getAllProducts);
 router.get('/my-products', protect, productController.getMyProducts);
-router.get('/:id', productController.getProduct);
+router.get('/:id', optionalAuth, productController.getProduct);
 
 // Routes protégées (Vendeurs & Admins)
 router.use(protect);

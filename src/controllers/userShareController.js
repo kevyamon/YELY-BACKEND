@@ -4,6 +4,7 @@
 
 const mongoose = require('mongoose');
 const User = require('../models/User');
+const { ACTIVE_SELLER_FILTER } = require('../utils/productHelpers');
 const AppError = require('../utils/AppError');
 const logger = require('../config/logger');
 const crypto = require('crypto');
@@ -40,7 +41,7 @@ const { renderShareHtml } = require('../utils/shopShareTemplate');
 const shareSellerShop = async (req, res, next) => {
   try {
     const sellerId = req.params.id;
-    const seller = await User.findOne({ _id: sellerId, role: 'seller', isBanned: false, isDeleted: false });
+    const seller = await User.findOne({ _id: sellerId, ...ACTIVE_SELLER_FILTER });
     if (!seller) {
       throw new AppError('Boutique introuvable ou inactive', 404);
     }
@@ -54,7 +55,7 @@ const shareSellerShop = async (req, res, next) => {
 const shareSellerShopBySlug = async (req, res, next) => {
   try {
     const slug = req.params.slug;
-    let query = { role: 'seller', isBanned: false, isDeleted: false };
+    let query = { ...ACTIVE_SELLER_FILTER };
     
     if (mongoose.Types.ObjectId.isValid(slug)) {
       query._id = slug;

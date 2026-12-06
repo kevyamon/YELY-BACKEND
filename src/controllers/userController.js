@@ -11,6 +11,7 @@ const { clearRefreshTokenCookie } = require('../utils/tokenService');
 const { successResponse } = require('../utils/responseHandler');
 const AppError = require('../utils/AppError');
 const { getOrCreateSellerSlug } = require('./userShareController');
+const { ACTIVE_SELLER_FILTER } = require('../utils/productHelpers');
 
 const getProfile = async (req, res, next) => {
   try {
@@ -57,6 +58,12 @@ const deleteAccount = async (req, res, next) => {
     clearRefreshTokenCookie(res);
     const redisClient = require('../config/redis');
     try { await redisClient.del(`auth:user:${req.user._id}`); } catch(e) {}
+
+    const io = req.app.get('socketio');
+    if (io) {
+      io.emit('marketplace_updated', { sellerId: req.user._id, isDeleted: true });
+      io.emit('poi_updated', { action: 'refresh' });
+    }
 
     return successResponse(res, null, 'Compte supprime definitivement');
   } catch (error) {
@@ -156,7 +163,7 @@ const updateShopLocation = async (req, res, next) => {
 const getSellers = async (req, res, next) => {
   try {
     const { search } = req.query;
-    const query = { role: 'seller', isBanned: false, isDeleted: false };
+    const query = { ...ACTIVE_SELLER_FILTER };
     if (search) {
       query.name = { $regex: search.trim(), $options: 'i' };
     }
@@ -177,7 +184,7 @@ const getSellers = async (req, res, next) => {
 const getSellerProfile = async (req, res, next) => {
   try {
     const idOrSlug = req.params.id;
-    let query = { role: 'seller', isBanned: false, isDeleted: false };
+    let query = { ...ACTIVE_SELLER_FILTER };
     
     const mongoose = require('mongoose');
     if (mongoose.Types.ObjectId.isValid(idOrSlug)) {

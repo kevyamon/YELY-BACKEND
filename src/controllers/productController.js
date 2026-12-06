@@ -3,22 +3,41 @@
 // STANDARD: Industriel (Validation strict & Performance)
 
 const Product = require('../models/Product');
+const User = require('../models/User');
 const AppError = require('../utils/AppError');
 const logger = require('../config/logger');
 const cloudinary = require('../config/cloudinary');
 const fs = require('fs');
 
-const { buildProductQuery } = require('../utils/productHelpers');
+const {
+  isSellerMarketplaceEligible,
+  getEligibleSellerIds,
+  sanitizePublicProductSeller,
+  buildProductQuery
+} = require('../utils/productHelpers');
 
 /**
- * @desc    Récupérer tous les produits (avec filtres optionnels)
+ * @desc    Récupérer tous les produits (avec filtres optionnels et vendeurs actifs uniquement)
  */
 exports.getAllProducts = async (req, res, next) => {
   try {
-    const { popular, limit } = req.query;
-    const query = buildProductQuery(req.query, req.user);
+    const { popular, limit, seller } = req.query;
+    const eligibleSellerIds = await getEligibleSellerIds(User);
 
-    let queryBuilder = Product.find(query).populate('seller', 'name profilePicture rating');
+    if (seller) {
+      const isEligible = eligibleSellerIds.some((id) => id.toString() === seller.toString());
+      if (!isEligible) {
+        return res.status(200).json({
+          success: true,
+          count: 0,
+          data: []
+        });
+      }
+    }
+
+    const query = buildProductQuery(req.query, req.user, eligibleSellerIds);
+
+    let queryBuilder = Product.find(query).populate('seller', 'name profilePicture rating role isBanned isDeleted');
 
     if (popular === 'true') {
       queryBuilder = queryBuilder.sort('-salesCount -rating');
@@ -30,7 +49,10 @@ exports.getAllProducts = async (req, res, next) => {
       queryBuilder = queryBuilder.limit(parseInt(limit, 10));
     }
 
-    const products = await queryBuilder;
+    const rawProducts = await queryBuilder;
+    const products = rawProducts
+      .filter((p) => isSellerMarketplaceEligible(p.seller))
+      .map(sanitizePublicProductSeller);
 
     res.status(200).json({
       success: true,
@@ -65,15 +87,26 @@ exports.getMyProducts = async (req, res, next) => {
  */
 exports.getProduct = async (req, res, next) => {
   try {
-    const product = await Product.findById(req.params.id).populate('seller', 'name profilePicture rating');
+    const product = await Product.findById(req.params.id).populate(
+      'seller',
+      'name profilePicture rating role isBanned isDeleted'
+    );
 
     if (!product) {
       return next(new AppError('Produit introuvable', 404));
     }
 
+    const isOwner =
+      req.user && product.seller && product.seller._id.toString() === req.user._id.toString();
+    const isAdmin = req.user && (req.user.role === 'admin' || req.user.role === 'superadmin');
+
+    if (!isOwner && !isAdmin && (!product.isActive || !isSellerMarketplaceEligible(product.seller))) {
+      return next(new AppError('Produit introuvable ou boutique indisponible.', 404));
+    }
+
     res.status(200).json({
       success: true,
-      data: product
+      data: sanitizePublicProductSeller(product)
     });
   } catch (error) {
     next(error);

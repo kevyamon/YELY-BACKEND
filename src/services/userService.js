@@ -3,6 +3,8 @@
 // CSCSM Level: Bank Grade
 
 const User = require('../models/User');
+const Product = require('../models/Product');
+const POI = require('../models/POI');
 const AuditLog = require('../models/AuditLog');
 const AppError = require('../utils/AppError');
 const cloudinary = require('../config/cloudinary');
@@ -121,6 +123,9 @@ const anonymizeAccount = async (userId) => {
   }
 
   await user.save({ validateBeforeSave: false });
+
+  await Product.updateMany({ seller: userId }, { $set: { isActive: false } }).catch(() => {});
+  await POI.updateMany({ sellerId: userId }, { $set: { isActive: false } }).catch(() => {});
 
   await AuditLog.create({
     actor: userId,
