@@ -87,6 +87,20 @@ const orderSchema = new mongoose.Schema({
   deliveredAt: Date,
   cancelledAt: Date,
 
+  // Codes de confiance (4 chiffres, spécifiques à chaque commande)
+  pickupCode: { type: String, default: null },
+  deliveryCode: { type: String, default: null },
+  settlementCode: { type: String, default: null },
+  pickupVerifiedAt: { type: Date, default: null },
+  deliveryVerifiedAt: { type: Date, default: null },
+  cashCollectedByDriver: { type: Boolean, default: false },
+  settlementStatus: {
+    type: String,
+    enum: ['none', 'pending', 'cleared'],
+    default: 'none'
+  },
+  settledAt: { type: Date, default: null },
+
   // Relance Dispatch
   deliveryRetryCount: {
     type: Number,

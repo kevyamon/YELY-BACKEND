@@ -13,6 +13,7 @@ const logger = require('../../config/logger');
 
 // Modules modularisés
 const rideHelpers = require('./rideHelpers');
+const { buildSafeOrderSummary } = require('../../utils/orderCodeHelper');
 const rideDispatchService = require('./rideDispatchService');
 const rideNegotiationService = require('./rideNegotiationService');
 
@@ -234,6 +235,7 @@ const cancelRideAction = async (rideId, userId, userRole, reason, io = null) => 
                 riderName: customer?.name || 'Client',
                 riderProfilePicture: customer?.profilePicture,
                 collectionPoints: newRide.collectionPoints,
+                orderSummary: buildSafeOrderSummary(order),
                 type: 'DELIVERY'
               });
             });

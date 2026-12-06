@@ -6,6 +6,7 @@ const rideService = require('../../services/ride/rideLifecycleService');
 const AppError = require('../../utils/AppError');
 const { successResponse } = require('../../utils/responseHandler');
 const Ride = require('../../models/Ride');
+const { buildSafeOrderSummary } = require('../../utils/orderCodeHelper');
 
 const pricingService = require('../../services/pricingService');
 
@@ -71,6 +72,7 @@ const getCurrentRide = async (req, res, next) => {
       .populate('rider', 'name phone profilePicture')
       .populate('driver', 'name phone vehicle currentLocation profilePicture')
       .populate('collectionPoints.seller', 'name phone profilePicture address')
+      .populate('orderId', '_id status itemsPrice deliveryPrice totalPrice cashCollectedByDriver settlementStatus')
       .lean();
 
     if (!currentRide) {
@@ -81,6 +83,10 @@ const getCurrentRide = async (req, res, next) => {
       ...currentRide,
       id: currentRide._id,
       rideId: currentRide._id,
+      orderId: currentRide.orderId?._id || currentRide.orderId || null,
+      orderSummary: currentRide.orderId && typeof currentRide.orderId === 'object'
+        ? buildSafeOrderSummary(currentRide.orderId)
+        : null,
       searchRadius: currentRide.currentSearchRadius, 
       riderName: currentRide.rider?.name,
       riderPhone: currentRide.rider?.phone,
@@ -104,6 +110,7 @@ const getRideById = async (req, res, next) => {
       .populate('rider', 'name phone profilePicture')
       .populate('driver', 'name phone vehicle currentLocation profilePicture')
       .populate('collectionPoints.seller', 'name phone profilePicture address')
+      .populate('orderId', '_id status itemsPrice deliveryPrice totalPrice cashCollectedByDriver settlementStatus')
       .lean();
 
     if (!ride) {
@@ -114,6 +121,10 @@ const getRideById = async (req, res, next) => {
       ...ride,
       id: ride._id,
       rideId: ride._id,
+      orderId: ride.orderId?._id || ride.orderId || null,
+      orderSummary: ride.orderId && typeof ride.orderId === 'object'
+        ? buildSafeOrderSummary(ride.orderId)
+        : null,
       searchRadius: ride.currentSearchRadius, 
       riderName: ride.rider?.name,
       riderPhone: ride.rider?.phone,

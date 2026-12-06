@@ -19,7 +19,7 @@ const pointSchema = z.object({
     .max(200, "L'adresse indiquée est trop longue.")
     .trim(),
   coordinates: coordinatesSchema
-}); 
+});
 
 const requestRideSchema = z.object({
   origin: pointSchema,
@@ -31,7 +31,7 @@ const requestRideSchema = z.object({
     .max(6, "Le nombre maximum de passagers autorisés est de 6.")
     .optional()
     .default(1)
-}); 
+});
 
 const rideActionSchema = z.object({
   rideId: z.string({
@@ -40,7 +40,7 @@ const rideActionSchema = z.object({
   })
   .trim()
   .regex(/^[0-9a-fA-F]{24}$/, 'Identifiant de course non reconnu.')
-}); 
+});
 
 const submitPriceSchema = z.object({
   rideId: z.string({
@@ -53,7 +53,7 @@ const submitPriceSchema = z.object({
     required_error: "Veuillez indiquer un montant.",
     invalid_type_error: "Le montant proposé doit être un nombre valide."
   }).positive('Le montant proposé doit être supérieur à zéro.')
-}); 
+});
 
 const finalizeRideSchema = z.object({
   rideId: z.string({
@@ -65,7 +65,7 @@ const finalizeRideSchema = z.object({
   decision: z.enum(['ACCEPTED', 'REJECTED'], {
     errorMap: () => ({ message: 'La décision doit être soit acceptée, soit refusée.' })
   })
-}); 
+});
 
 const collectPointSchema = z.object({
   rideId: z.string({
@@ -79,7 +79,29 @@ const collectPointSchema = z.object({
     invalid_type_error: "L'identifiant du vendeur est invalide."
   })
   .trim()
-  .regex(/^[0-9a-fA-F]{24}$/, 'Identifiant du vendeur non reconnu.')
+  .regex(/^[0-9a-fA-F]{24}$/, 'Identifiant du vendeur non reconnu.'),
+  pickupCode: z.string({
+    invalid_type_error: 'Le code de prise en charge doit être composé de 4 chiffres.'
+  })
+  .trim()
+  .regex(/^\d{4}$/, 'Le code de prise en charge doit contenir exactement 4 chiffres.')
+  .optional()
+});
+
+const completeRideSchema = z.object({
+  rideId: z.string({
+    required_error: "L'identifiant de la course est manquant.",
+    invalid_type_error: "L'identifiant de la course est invalide."
+  })
+  .trim()
+  .regex(/^[0-9a-fA-F]{24}$/, 'Identifiant de course non reconnu.'),
+  deliveryCode: z.string({
+    invalid_type_error: 'Le code client doit être composé de 4 chiffres.'
+  })
+  .trim()
+  .regex(/^\d{4}$/, 'Le code de livraison client doit contenir exactement 4 chiffres.')
+  .optional(),
+  cashConfirmed: z.boolean().optional()
 });
 
 module.exports = {
@@ -87,5 +109,6 @@ module.exports = {
   rideActionSchema,
   submitPriceSchema,
   finalizeRideSchema,
-  collectPointSchema
+  collectPointSchema,
+  completeRideSchema
 };

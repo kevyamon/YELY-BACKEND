@@ -8,6 +8,8 @@ const AppError = require('../../utils/AppError');
 const logger = require('../../config/logger');
 const { successResponse } = require('../../utils/responseHandler');
 const User = require('../../models/User');
+const Ride = require('../../models/Ride');
+const { sanitizeOrderForUser, buildSafeOrderSummary } = require('../../utils/orderCodeHelper');
 
 const lockRide = async (req, res, next) => {
   try {
@@ -96,21 +98,35 @@ const submitPrice = async (req, res, next) => {
 
     if (ride.type === 'DELIVERY') {
       const rider = await User.findById(ride.rider).select('name phone profilePicture');
+      const populatedRide = await Ride.findById(ride._id)
+        .populate('collectionPoints.seller', 'name phone profilePicture address')
+        .lean();
       
       // Fermer les modales des autres chauffeurs notifiés pour cette livraison
       const otherNotifiedDrivers = (ride.notifiedDrivers || []).filter(id => id.toString() !== req.user._id.toString());
       otherNotifiedDrivers.forEach(driverId => {
         io.to(driverId.toString()).emit('ride_taken_by_other', { rideId: ride._id });
       });
+
+      let linkedOrder = null;
+      if (ride.orderId) {
+        const Order = require('../../models/Order');
+        linkedOrder = await Order.findById(ride.orderId).populate('customer seller driver');
+      }
       
       io.to(req.user._id.toString()).emit('proposal_accepted', {
         rideId: ride._id,
+        status: 'accepted',
+        price: ride.price,
+        deliveryPrice: ride.price,
         riderName: rider?.name || 'Client',
         riderPhone: rider?.phone,
         riderProfilePicture: rider?.profilePicture, 
         origin: ride.origin,
         destination: ride.destination,
-        collectionPoints: ride.collectionPoints,
+        collectionPoints: populatedRide?.collectionPoints || ride.collectionPoints,
+        orderId: ride.orderId || null,
+        orderSummary: buildSafeOrderSummary(linkedOrder),
         type: 'DELIVERY'
       });
 
@@ -125,31 +141,25 @@ const submitPrice = async (req, res, next) => {
         }
       });
 
-      if (ride.orderId) {
-        const Order = require('../../models/Order');
-        Order.findById(ride.orderId).populate('customer seller driver')
-          .then(order => {
-            if (order) {
-              io.to(order.customer._id.toString()).emit('order_updated', order);
-              io.to(order.seller._id.toString()).emit('order_updated', order);
-              
-              notificationService.sendNotification(
-                order.seller._id, 
-                "Livreur attribué", 
-                `Le livreur ${req.user.name} a accepté la livraison de la commande #${order._id.toString().slice(-6)}. Il arrive pour récupérer le colis.`, 
-                "ORDER_UPDATE", 
-                { orderId: order._id.toString() }
-              ).catch(() => {});
+      if (linkedOrder) {
+        io.to(linkedOrder.customer._id.toString()).emit('order_updated', sanitizeOrderForUser(linkedOrder, 'customer'));
+        io.to(linkedOrder.seller._id.toString()).emit('order_updated', sanitizeOrderForUser(linkedOrder, 'seller'));
+        
+        notificationService.sendNotification(
+          linkedOrder.seller._id, 
+          "Livreur attribué", 
+          `Le livreur ${req.user.name} a accepté la livraison de la commande #${linkedOrder._id.toString().slice(-6)}. Il arrive pour récupérer le colis (Code retrait : ${linkedOrder.pickupCode || '---'}).`, 
+          "ORDER_UPDATE", 
+          { orderId: linkedOrder._id.toString() }
+        ).catch(() => {});
 
-              notificationService.sendNotification(
-                order.customer._id, 
-                "Livreur en route", 
-                `Le livreur ${req.user.name} a été attribué à votre commande et est en route.`, 
-                "ORDER_UPDATE", 
-                { orderId: order._id.toString() }
-              ).catch(() => {});
-            }
-          });
+        notificationService.sendNotification(
+          linkedOrder.customer._id, 
+          "Livreur en route", 
+          `Le livreur ${req.user.name} a été attribué à votre commande et est en route.`, 
+          "ORDER_UPDATE", 
+          { orderId: linkedOrder._id.toString() }
+        ).catch(() => {});
       }
 
       return successResponse(res, { 

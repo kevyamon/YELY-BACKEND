@@ -13,6 +13,7 @@ const logger = require('../../config/logger');
 
 // Modules auxiliaires modularisés
 const { calculateHaversineDistance } = require('./rideHelpers');
+const { sanitizeOrderForUser } = require('../../utils/orderCodeHelper');
 const rideGeofenceService = require('./rideGeofenceService');
 const rideHistoryService = require('./rideHistoryService');
 const rideCompletionService = require('./rideCompletionService');
@@ -58,6 +59,13 @@ const startRideSession = async (driverId, rideId, io) => {
     throw new AppError("Action impossible a ce stade de la course.", 403);
   }
 
+  if (ride.type === 'DELIVERY' && Array.isArray(ride.collectionPoints) && ride.collectionPoints.length > 0) {
+    const hasPendingCollection = ride.collectionPoints.some(p => !p.isCollected);
+    if (hasPendingCollection) {
+      throw new AppError('Veuillez saisir le code de prise en charge chez le vendeur pour démarrer la livraison.', 403);
+    }
+  }
+
   const driver = await User.findById(driverId);
   if (driver?.currentLocation?.coordinates) {
     const dist = calculateHaversineDistance(
@@ -85,8 +93,8 @@ const startRideSession = async (driverId, rideId, io) => {
       await order.save();
       
       if (io) {
-        io.to(order.customer._id.toString()).emit('order_updated', order);
-        io.to(order.seller._id.toString()).emit('order_updated', order);
+        io.to(order.customer._id.toString()).emit('order_updated', sanitizeOrderForUser(order, 'customer'));
+        io.to(order.seller._id.toString()).emit('order_updated', sanitizeOrderForUser(order, 'seller'));
       }
       
       notificationService.sendNotification(
@@ -104,7 +112,7 @@ const startRideSession = async (driverId, rideId, io) => {
 
 const completeRideSession = rideCompletionService.completeRideSession;
 
-const collectPointAction = async (rideId, driverId, sellerId, io = null) => {
+const collectPointAction = async (rideId, driverId, sellerId, io = null, pickupCode = null) => {
   const ride = await Ride.findOne({ _id: rideId, driver: driverId });
   if (!ride) throw new AppError('Course introuvable.', 404);
 
@@ -119,38 +127,60 @@ const collectPointAction = async (rideId, driverId, sellerId, io = null) => {
     throw new AppError('Ce point de collecte a déjà été validé.', 400);
   }
 
+  const Order = require('../../models/Order');
+  let linkedOrder = null;
+  if (ride.type === 'DELIVERY' && ride.orderId) {
+    linkedOrder = await Order.findById(ride.orderId).populate('customer seller driver');
+    if (linkedOrder && linkedOrder.pickupCode) {
+      const submittedCode = String(pickupCode || '').trim();
+      if (!submittedCode || submittedCode !== String(linkedOrder.pickupCode).trim()) {
+        throw new AppError('Code de prise en charge invalide. Demandez les 4 chiffres affichés dans la commande du vendeur.', 400);
+      }
+    }
+  }
+
   point.isCollected = true;
   await ride.save();
 
-  logger.info(`[DELIVERY COLLECT] Point de collecte ${sellerId} validé pour le Ride ${rideId}.`);
+  logger.info(`[DELIVERY COLLECT] Point de collecte ${sellerId} validé par code pour le Ride ${rideId}.`);
 
   const allCollected = ride.collectionPoints.every(p => p.isCollected);
 
   if (allCollected) {
     ride.status = 'in_progress';
+    ride.startedAt = new Date();
     await ride.save();
 
     if (ride.orderId) {
-      const Order = require('../../models/Order');
-      const order = await Order.findById(ride.orderId).populate('customer seller driver');
+      const order = linkedOrder || await Order.findById(ride.orderId).populate('customer seller driver');
       if (order) {
         order.status = 'picked_up';
+        order.pickedUpAt = Date.now();
+        order.pickupVerifiedAt = new Date();
         order.history.push({
           status: 'picked_up',
-          comment: 'Tous les colis ont été récupérés par le livreur. En cours de livraison vers le client.',
+          comment: 'Colis récupérés par le livreur (Code de prise en charge validé). En cours de livraison vers le client.',
           timestamp: Date.now()
         });
         await order.save();
 
         if (io) {
-          io.to(order.customer._id.toString()).emit('order_updated', order);
-          io.to(order.seller._id.toString()).emit('order_updated', order);
+          io.to(order.customer._id.toString()).emit('order_updated', sanitizeOrderForUser(order, 'customer'));
+          io.to(order.seller._id.toString()).emit('order_updated', sanitizeOrderForUser(order, 'seller'));
         }
 
         notificationService.sendNotification(
           order.customer._id,
           'Commande en cours de livraison',
-          `Le livreur a récupéré tous vos articles et est en route vers votre adresse.`,
+          `Le livreur a récupéré votre commande avec le code de prise en charge et est en route vers votre adresse.`,
+          'ORDER_UPDATE',
+          { orderId: order._id.toString() }
+        ).catch(() => {});
+
+        notificationService.sendNotification(
+          order.seller._id,
+          'Colis pris en charge',
+          `Le livreur a validé le code de prise en charge pour la commande #${order._id.toString().slice(-6)} et est en route vers le client.`,
           'ORDER_UPDATE',
           { orderId: order._id.toString() }
         ).catch(() => {});

@@ -7,6 +7,7 @@ const Order = require('../models/Order');
 const AppError = require('../utils/AppError');
 const logger = require('../config/logger');
 const orderService = require('../services/orderService');
+const { resolveOrderViewerRole, sanitizeOrderForUser } = require('../utils/orderCodeHelper');
 
 exports.createOrder = async (req, res, next) => {
   try {
@@ -36,7 +37,8 @@ exports.updateOrderStatus = async (req, res, next) => {
       io,
       redisClient
     );
-    res.status(200).json({ success: true, data: order });
+    const viewerRole = resolveOrderViewerRole(order, req.user);
+    res.status(200).json({ success: true, data: sanitizeOrderForUser(order, viewerRole) });
   } catch (error) {
     next(error);
   }
@@ -46,7 +48,7 @@ exports.cancelOrder = async (req, res, next) => {
   try {
     const io = req.app.get('socketio');
     const order = await orderService.cancelOrder(req.params.id, req.user, io);
-    res.status(200).json({ success: true, data: order });
+    res.status(200).json({ success: true, data: sanitizeOrderForUser(order, 'customer') });
   } catch (error) {
     next(error);
   }
@@ -58,7 +60,8 @@ exports.getMyOrders = async (req, res, next) => {
       .sort('-createdAt')
       .populate('seller driver')
       .populate('items.product');
-    res.status(200).json({ success: true, data: orders });
+    const sanitized = orders.map(o => sanitizeOrderForUser(o, 'customer'));
+    res.status(200).json({ success: true, data: sanitized });
   } catch (error) { next(error); }
 };
 
@@ -71,7 +74,8 @@ exports.getSellerOrders = async (req, res, next) => {
       .populate('customer driver')
       .populate('items.product');
     logger.info(`[MARKETPLACE] Orders found for seller ${sellerId}: ${orders.length}`);
-    res.status(200).json({ success: true, data: orders });
+    const sanitized = orders.map(o => sanitizeOrderForUser(o, 'seller'));
+    res.status(200).json({ success: true, data: sanitized });
   } catch (error) { next(error); }
 };
 
@@ -81,6 +85,7 @@ exports.getOrder = async (req, res, next) => {
       .populate('customer seller driver')
       .populate('items.product');
     if (!order) return next(new AppError('Commande introuvable', 404));
-    res.status(200).json({ success: true, data: order });
+    const viewerRole = resolveOrderViewerRole(order, req.user);
+    res.status(200).json({ success: true, data: sanitizeOrderForUser(order, viewerRole) });
   } catch (error) { next(error); }
 };

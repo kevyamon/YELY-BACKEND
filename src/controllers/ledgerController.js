@@ -1,39 +1,182 @@
 // src/controllers/ledgerController.js
-// CONTROLLER LEDGER - Réconciliation Financière & Sécurité Cash
+// CONTROLLER LEDGER - Réconciliation Financière & Sécurité Cash par Code
 // STANDARD: Audit Grade (Traçabilité des Flux)
 
 const Ledger = require('../models/Ledger');
+const Order = require('../models/Order');
 const User = require('../models/User');
+const notificationService = require('../services/notificationService');
 const AppError = require('../utils/AppError');
 const logger = require('../config/logger');
+const { sanitizeLedgerForUser, sanitizeOrderForUser } = require('../utils/orderCodeHelper');
 
 /**
- * @desc    Récupérer l'ardoise (dettes actives) de l'utilisateur connecté
+ * @desc    Récupérer l'ardoise (dettes actives ou historique) de l'utilisateur connecté
  * @route   GET /api/v1/ledger
- * @access  Private (Driver/Seller)
+ * @access  Private (Driver/Seller/Admin)
  */
 exports.getMyLedger = async (req, res, next) => {
   try {
-    let query = { status: 'pending' };
-    
+    const requestedStatus = req.query.status || 'pending';
+    const query = {};
+    if (requestedStatus !== 'all') {
+      query.status = requestedStatus;
+    }
+
     if (req.user.role === 'driver') {
       query.driver = req.user._id;
     } else if (req.user.role === 'seller') {
       query.seller = req.user._id;
-    } else if (req.user.role !== 'admin') {
+    } else if (req.user.role !== 'admin' && req.user.role !== 'superadmin') {
       return next(new AppError('Non autorisé', 403));
     }
 
     const entries = await Ledger.find(query)
       .populate('driver', 'name phone')
+      .populate('seller', 'name phone address')
+      .populate('order', 'totalPrice itemsPrice deliveryPrice createdAt settlementStatus')
+      .sort('-createdAt')
+      .lean();
+
+    const sanitizedEntries = entries.map((entry) => sanitizeLedgerForUser(entry, req.user.role));
+
+    const responsePayload = {
+      success: true,
+      count: sanitizedEntries.length,
+      data: sanitizedEntries
+    };
+
+    if (req.user.role === 'driver') {
+      const driverUser = await User.findById(req.user._id).select('ledger').lean();
+      responsePayload.driverLedger = {
+        currentCashDebt: driverUser?.ledger?.currentCashDebt || 0,
+        maxCashDebt: driverUser?.ledger?.maxCashDebt || 50000,
+        isBlocked: !!driverUser?.ledger?.isBlocked
+      };
+    }
+
+    res.status(200).json(responsePayload);
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * @desc    Régulariser une dette par le livreur grâce au code de reversement donné par le vendeur
+ * @route   PATCH /api/v1/ledger/:id/settle
+ * @access  Private (Driver/Admin)
+ */
+exports.settleLedgerWithCode = async (req, res, next) => {
+  try {
+    const { settlementCode } = req.body;
+    const submittedCode = String(settlementCode || '').trim();
+
+    if (!/^\d{4}$/.test(submittedCode)) {
+      return next(new AppError('Veuillez saisir le code de confirmation à 4 chiffres donné par le vendeur.', 400));
+    }
+
+    const ledger = await Ledger.findById(req.params.id)
+      .populate('driver', 'name phone email ledger')
       .populate('seller', 'name phone')
-      .populate('order', 'totalPrice itemsPrice')
-      .sort('-createdAt');
+      .populate('order');
+
+    if (!ledger) {
+      return next(new AppError('Dette introuvable.', 404));
+    }
+
+    if (
+      req.user.role === 'driver' &&
+      ledger.driver?._id?.toString() !== req.user._id.toString()
+    ) {
+      return next(new AppError("Vous n'êtes pas autorisé à régler cette dette.", 403));
+    }
+
+    if (ledger.status === 'cleared') {
+      return next(new AppError('Ce reversement a déjà été validé et soldé.', 400));
+    }
+
+    const expectedCode = String(
+      ledger.settlementCode || ledger.order?.settlementCode || ''
+    ).trim();
+
+    if (!expectedCode) {
+      return next(new AppError("Aucun code de reversement n'est associé à cette commande. Demandez au vendeur de valider manuellement.", 400));
+    }
+
+    if (submittedCode !== expectedCode) {
+      return next(new AppError('Code de reversement invalide. Vérifiez les 4 chiffres affichés dans la commande du vendeur.', 400));
+    }
+
+    ledger.status = 'cleared';
+    ledger.clearedAt = new Date();
+    ledger.clearedBy = 'driver_code';
+    await ledger.save();
+
+    let updatedDriverLedger = null;
+    const driver = await User.findById(ledger.driver?._id || ledger.driver);
+    if (driver) {
+      driver.ledger = driver.ledger || {};
+      driver.ledger.currentCashDebt = Math.max(0, (driver.ledger.currentCashDebt || 0) - ledger.amount);
+      const maxDebt = driver.ledger.maxCashDebt || 50000;
+      if (driver.ledger.currentCashDebt < maxDebt) {
+        driver.ledger.isBlocked = false;
+      }
+      await driver.save();
+      updatedDriverLedger = {
+        currentCashDebt: driver.ledger.currentCashDebt,
+        maxCashDebt: maxDebt,
+        isBlocked: !!driver.ledger.isBlocked
+      };
+    }
+
+    let updatedOrder = null;
+    if (ledger.order?._id) {
+      updatedOrder = await Order.findById(ledger.order._id).populate('customer seller driver');
+      if (updatedOrder) {
+        updatedOrder.settlementStatus = 'cleared';
+        updatedOrder.settledAt = new Date();
+        updatedOrder.history.push({
+          status: updatedOrder.status,
+          comment: `Reversement de ${ledger.amount} FCFA confirmé par code vendeur`,
+          timestamp: Date.now()
+        });
+        await updatedOrder.save();
+      }
+    }
+
+    const io = req.app.get('socketio');
+    if (io) {
+      if (ledger.seller?._id) {
+        io.to(ledger.seller._id.toString()).emit('ledger_updated', { ledgerId: ledger._id, status: 'cleared' });
+      }
+      if (ledger.driver?._id) {
+        io.to(ledger.driver._id.toString()).emit('ledger_updated', {
+          ledgerId: ledger._id,
+          status: 'cleared',
+          driverLedger: updatedDriverLedger
+        });
+      }
+      if (updatedOrder) {
+        io.to(updatedOrder.customer._id.toString()).emit('order_updated', sanitizeOrderForUser(updatedOrder, 'customer'));
+        io.to(updatedOrder.seller._id.toString()).emit('order_updated', sanitizeOrderForUser(updatedOrder, 'seller'));
+      }
+    }
+
+    if (ledger.seller?._id) {
+      notificationService.sendNotification(
+        ledger.seller._id,
+        'Reversement confirmé par code',
+        `${ledger.driver?.name || 'Le livreur'} a validé le code et soldé ${ledger.amount} FCFA pour la commande #${ledger.order?._id?.toString().slice(-6) || ''}.`,
+        'ORDER_UPDATE',
+        { orderId: ledger.order?._id?.toString() || '' }
+      ).catch(() => {});
+    }
 
     res.status(200).json({
       success: true,
-      count: entries.length,
-      data: entries
+      message: 'Reversement confirmé ! Votre ardoise a été mise à jour.',
+      data: sanitizeLedgerForUser(ledger, req.user.role),
+      driverLedger: updatedDriverLedger
     });
   } catch (error) {
     next(error);
@@ -41,9 +184,9 @@ exports.getMyLedger = async (req, res, next) => {
 };
 
 /**
- * @desc    Confirmer la réception physique du paiement (Effacer la dette)
+ * @desc    Confirmer manuellement la réception physique du paiement (Secours Vendeur/Admin)
  * @route   PATCH /api/v1/ledger/:id/clear
- * @access  Private (Seller Only)
+ * @access  Private (Seller/Admin Only)
  */
 exports.clearLedgerEntry = async (req, res, next) => {
   try {
@@ -53,38 +196,61 @@ exports.clearLedgerEntry = async (req, res, next) => {
       return next(new AppError('Entrée introuvable', 404));
     }
 
-    // Seul le vendeur concerné peut valider la réception du cash
-    if (ledger.seller.toString() !== req.user._id.toString() && req.user.role !== 'admin') {
-      return next(new AppError('Vous n\'êtes pas autorisé à valider ce paiement', 403));
+    if (
+      ledger.seller.toString() !== req.user._id.toString() &&
+      req.user.role !== 'admin' &&
+      req.user.role !== 'superadmin'
+    ) {
+      return next(new AppError("Vous n'êtes pas autorisé à valider ce paiement", 403));
     }
 
     if (ledger.status === 'cleared') {
       return next(new AppError('Ce paiement a déjà été régularisé', 400));
     }
 
-    // 1. Marquer l'entrée comme régularisée
     ledger.status = 'cleared';
     ledger.clearedAt = Date.now();
+    ledger.clearedBy = req.user.role === 'seller' ? 'seller_manual' : 'admin';
     await ledger.save();
 
-    // 2. Déduire le montant de la dette cumulée du livreur
     const driver = await User.findById(ledger.driver);
     if (driver) {
-      driver.ledger.currentCashDebt = Math.max(0, driver.ledger.currentCashDebt - ledger.amount);
-      
-      // 3. Déblocage automatique si la dette repasse sous la limite
-      if (driver.ledger.currentCashDebt < driver.ledger.maxCashDebt) {
+      driver.ledger = driver.ledger || {};
+      driver.ledger.currentCashDebt = Math.max(0, (driver.ledger.currentCashDebt || 0) - ledger.amount);
+
+      const maxDebt = driver.ledger.maxCashDebt || 50000;
+      if (driver.ledger.currentCashDebt < maxDebt) {
         driver.ledger.isBlocked = false;
         logger.info(`[LEDGER] Driver ${driver.email} débloqué suite à régularisation.`);
       }
-      
+
       await driver.save();
+    }
+
+    if (ledger.order) {
+      const updatedOrder = await Order.findById(ledger.order).populate('customer seller driver');
+      if (updatedOrder) {
+        updatedOrder.settlementStatus = 'cleared';
+        updatedOrder.settledAt = new Date();
+        updatedOrder.history.push({
+          status: updatedOrder.status,
+          comment: `Reversement de ${ledger.amount} FCFA validé par le vendeur`,
+          timestamp: Date.now()
+        });
+        await updatedOrder.save();
+
+        const io = req.app.get('socketio');
+        if (io) {
+          io.to(updatedOrder.seller._id.toString()).emit('order_updated', sanitizeOrderForUser(updatedOrder, 'seller'));
+          io.to(ledger.driver.toString()).emit('ledger_updated', { ledgerId: ledger._id, status: 'cleared' });
+        }
+      }
     }
 
     res.status(200).json({
       success: true,
       message: 'Paiement régularisé avec succès',
-      data: ledger
+      data: sanitizeLedgerForUser(ledger, req.user.role)
     });
   } catch (error) {
     next(error);
@@ -96,8 +262,12 @@ exports.clearLedgerEntry = async (req, res, next) => {
  */
 exports.getLedgerStats = async (req, res, next) => {
   try {
+    const matchFilter = req.user.role === 'driver'
+      ? { driver: req.user._id, status: 'pending' }
+      : { seller: req.user._id, status: 'pending' };
+
     const stats = await Ledger.aggregate([
-      { $match: { seller: req.user._id, status: 'pending' } },
+      { $match: matchFilter },
       { $group: { _id: null, totalPending: { $sum: '$amount' }, count: { $sum: 1 } } }
     ]);
 

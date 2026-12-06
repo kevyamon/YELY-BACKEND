@@ -38,6 +38,17 @@ const ledgerSchema = new mongoose.Schema({
     type: Date,
     default: null
   },
+
+  // Code de confirmation de reversement (4 chiffres, donné par le vendeur au livreur)
+  settlementCode: {
+    type: String,
+    default: null
+  },
+  clearedBy: {
+    type: String,
+    enum: ['driver_code', 'seller_manual', 'admin'],
+    default: null
+  },
   
   // Note pour la réconciliation
   note: String

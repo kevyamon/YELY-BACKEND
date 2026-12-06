@@ -12,7 +12,7 @@ const { successResponse } = require('../../utils/responseHandler');
 
 const markAsArrived = async (req, res, next) => {
   try {
-    const { rideId } = req.body;
+    const { rideId, deliveryCode, cashConfirmed } = req.body;
     
     if (!rideId) {
       throw new AppError('L\'identifiant de la course est manquant.', 400);
@@ -39,7 +39,7 @@ const markAsArrived = async (req, res, next) => {
 
 const startRide = async (req, res, next) => {
   try {
-    const { rideId } = req.body;
+    const { rideId, deliveryCode, cashConfirmed } = req.body;
     
     if (!rideId) {
       throw new AppError('L\'identifiant de la course est manquant.', 400);
@@ -66,14 +66,17 @@ const startRide = async (req, res, next) => {
 
 const completeRide = async (req, res, next) => {
   try {
-    const { rideId } = req.body;
+    const { rideId, deliveryCode, cashConfirmed } = req.body;
     
     if (!rideId) {
       throw new AppError('L\'identifiant de la course est manquant.', 400);
     }
 
     const io = req.app.get('socketio');
-    const ride = await rideService.completeRideSession(req.user._id, rideId, io);
+    const ride = await rideService.completeRideSession(req.user._id, rideId, io, {
+      deliveryCode,
+      cashConfirmed
+    });
     
     const updatedDriver = await User.findById(req.user._id).select('totalRides totalEarnings rating');
 
@@ -173,10 +176,10 @@ const hideFromHistory = async (req, res, next) => {
 
 const collectPoint = async (req, res, next) => {
   try {
-    const { rideId, sellerId } = req.body;
+    const { rideId, sellerId, pickupCode } = req.body;
     const io = req.app.get('socketio');
 
-    const result = await rideService.collectPointAction(rideId, req.user._id, sellerId, io);
+    const result = await rideService.collectPointAction(rideId, req.user._id, sellerId, io, pickupCode);
 
     return successResponse(res, result, 'Collecte validée avec succès');
   } catch (error) {

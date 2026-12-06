@@ -11,8 +11,9 @@ const notificationService = require('../notificationService');
 const AppError = require('../../utils/AppError');
 const logger = require('../../config/logger');
 const { calculateHaversineDistance } = require('./rideHelpers');
+const { ensureOrderCodes, sanitizeOrderForUser } = require('../../utils/orderCodeHelper');
 
-const completeRideSession = async (driverId, rideId, io) => {
+const completeRideSession = async (driverId, rideId, io, options = {}) => {
   const session = await mongoose.startSession();
   let result;
   
@@ -36,7 +37,9 @@ const completeRideSession = async (driverId, rideId, io) => {
       }
 
       const driver = await User.findById(driverId).session(session);
-      if (driver?.currentLocation?.coordinates) {
+      const isDeliveryWithCode = ride.type === 'DELIVERY' && !!ride.orderId && !!options?.deliveryCode;
+
+      if (!isDeliveryWithCode && driver?.currentLocation?.coordinates) {
         const dist = calculateHaversineDistance(
           driver.currentLocation.coordinates,
           ride.destination.coordinates
@@ -78,10 +81,28 @@ const completeRideSession = async (driverId, rideId, io) => {
         
         const order = await Order.findById(ride.orderId).populate('items.product').session(session);
         if (order) {
+          if (order.deliveryCode) {
+            if (!options?.cashConfirmed) {
+              throw new AppError("Veuillez confirmer avoir encaissé le montant total en espèces auprès du client.", 400);
+            }
+            const submittedCode = String(options?.deliveryCode || '').trim();
+            if (!submittedCode || submittedCode !== String(order.deliveryCode).trim()) {
+              throw new AppError("Code client invalide. Demandez les 4 chiffres affichés sur le téléphone du client.", 400);
+            }
+          }
+
+          ensureOrderCodes(order);
           order.status = 'delivered';
           order.deliveredAt = Date.now();
+          order.deliveryVerifiedAt = new Date();
+          order.cashCollectedByDriver = true;
+          order.settlementStatus = 'pending';
           order.driver = ride.driver;
-          order.history.push({ status: 'delivered', comment: 'Commande livrée avec succès', timestamp: Date.now() });
+          order.history.push({
+            status: 'delivered',
+            comment: 'Colis livré et paiement encaissé (Code client vérifié)',
+            timestamp: Date.now()
+          });
           await order.save({ session });
 
           const sellerAmounts = new Map();
@@ -102,7 +123,8 @@ const completeRideSession = async (driverId, rideId, io) => {
               order: order._id,
               amount: amount,
               status: 'pending',
-              note: `Création automatique suite à la livraison réussie du Ride ${ride._id} (Montant produit pour ce vendeur)`
+              settlementCode: order.settlementCode,
+              note: `Création automatique suite à la livraison validée par code du Ride ${ride._id}`
             });
           }
 
@@ -113,7 +135,7 @@ const completeRideSession = async (driverId, rideId, io) => {
             driverDoc.ledger = driverDoc.ledger || {};
             driverDoc.ledger.currentCashDebt = (driverDoc.ledger.currentCashDebt || 0) + order.itemsPrice;
             
-            if (driverDoc.ledger.currentCashDebt >= (driverDoc.ledger.maxCashDebt || 100000)) {
+            if (driverDoc.ledger.currentCashDebt >= (driverDoc.ledger.maxCashDebt || 50000)) {
               driverDoc.ledger.isBlocked = true;
               logger.warn(`[SECURITY] Livreur ${driverDoc.email} bloqué automatiquement suite à dépassement de la dette maximale.`);
             }
@@ -141,21 +163,23 @@ const completeRideSession = async (driverId, rideId, io) => {
         const Order = require('../../models/Order');
         const order = await Order.findById(result.orderId).populate('customer seller driver');
         if (order) {
-          io.to(order.customer._id.toString()).emit('order_updated', order);
-          io.to(order.seller._id.toString()).emit('order_updated', order);
+          io.to(order.customer._id.toString()).emit('order_updated', sanitizeOrderForUser(order, 'customer'));
+          io.to(order.seller._id.toString()).emit('order_updated', sanitizeOrderForUser(order, 'seller'));
+          io.to(order.seller._id.toString()).emit('ledger_updated', { orderId: order._id });
+          io.to(ride.driver.toString()).emit('ledger_updated', { orderId: order._id });
           
           notificationService.sendNotification(
             order.customer._id, 
-            'Livrée ! 🎉', 
-            'Votre commande a été livrée. Merci de votre confiance !', 
+            'Commande livrée !', 
+            'Votre commande a été livrée et confirmée par code. Merci de votre confiance !', 
             'ORDER_COMPLETE', 
             { orderId: order._id.toString() }
           ).catch(() => {});
 
           notificationService.sendNotification(
             order.seller._id, 
-            'Livraison effectuée ! 💰', 
-            `Le livreur ${order.driver?.name || 'Yély'} vous doit ${order.itemsPrice} FCFA pour la commande #${order._id.toString().slice(-6)}.`, 
+            'Paiement encaissé par le livreur', 
+            `Le livreur ${order.driver?.name || 'Yély'} a validé le code client, encaissé ${order.totalPrice} FCFA et vous doit ${order.itemsPrice} FCFA (Commande #${order._id.toString().slice(-6)}). Code reversement : ${order.settlementCode}.`, 
             'ORDER_UPDATE', 
             { orderId: order._id.toString() }
           ).catch(() => {});

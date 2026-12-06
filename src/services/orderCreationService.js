@@ -10,6 +10,7 @@ const { sendNotification } = require('./notificationService');
 const { sendEmail } = require('../utils/emailService');
 const AppError = require('../utils/AppError');
 const { calculateDeliveryPrice } = require('../utils/geoUtils');
+const { generateDistinctOrderCodes, sanitizeOrderForUser } = require('../utils/orderCodeHelper');
 const logger = require('../config/logger');
 
 const createOrder = async (customerId, customerName, orderData, io) => {
@@ -55,6 +56,8 @@ const createOrder = async (customerId, customerName, orderData, io) => {
   const totalPrice = itemsPrice + deliveryPrice;
   logger.info(`[ORDER] Calc: Vendeurs=${nbSellers}, Livraison=${deliveryPrice}F, Total=${totalPrice}F`);
 
+  const codes = generateDistinctOrderCodes();
+
   const order = await Order.create({
     customer: customerId,
     seller: sellerId,
@@ -65,6 +68,10 @@ const createOrder = async (customerId, customerName, orderData, io) => {
     shippingAddress,
     paymentMethod,
     status: 'pending',
+    pickupCode: codes.pickupCode,
+    deliveryCode: codes.deliveryCode,
+    settlementCode: codes.settlementCode,
+    settlementStatus: 'none',
     history: [{ status: 'pending', comment: 'Commande effectuée' }]
   });
 
@@ -79,13 +86,13 @@ const createOrder = async (customerId, customerName, orderData, io) => {
   const populatedOrder = await Order.findById(order._id).populate('customer seller');
 
   if (io) {
-    io.to(sellerId.toString()).emit('new_order', populatedOrder);
+    io.to(sellerId.toString()).emit('new_order', sanitizeOrderForUser(populatedOrder, 'seller'));
   }
 
   try {
     await sendNotification(
       sellerId,
-      'Nouvelle commande ! 🛍️',
+      'Nouvelle commande !',
       `Vous avez reçu une commande de ${(itemsPrice).toLocaleString()} F.`,
       'NEW_ORDER',
       { orderId: order._id.toString() }
@@ -100,7 +107,7 @@ const createOrder = async (customerId, customerName, orderData, io) => {
     logger.error(`[ORDER SIDE-EFFECTS] Erreur non bloquante: ${sideEffectError.message}`);
   }
 
-  return populatedOrder;
+  return sanitizeOrderForUser(populatedOrder, 'customer');
 };
 
 module.exports = {

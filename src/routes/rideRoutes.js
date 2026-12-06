@@ -4,12 +4,13 @@ const router = express.Router();
 const rideController = require('../controllers/rideController');
 const { protect, authorize, requireActiveSubscription } = require('../middleware/authMiddleware');
 const validate = require('../middleware/validationMiddleware');
-const { 
-  requestRideSchema, 
-  rideActionSchema, 
-  submitPriceSchema, 
+const {
+  requestRideSchema,
+  rideActionSchema,
+  submitPriceSchema,
   finalizeRideSchema,
-  collectPointSchema
+  collectPointSchema,
+  completeRideSchema
 } = require('../validations/rideValidation');
 
 // LECTURE COURSE EN COURS (La route qui manquait)
@@ -34,7 +35,7 @@ router.post('/propose', protect, authorize('driver', 'superadmin'), requireActiv
 router.post('/finalize', protect, authorize('rider', 'seller', 'superadmin'), validate(finalizeRideSchema), rideController.finalizeRide);
 router.post('/arrived', protect, authorize('driver', 'superadmin'), requireActiveSubscription, validate(rideActionSchema), rideController.markAsArrived);
 router.post('/start', protect, authorize('driver', 'superadmin'), requireActiveSubscription, validate(rideActionSchema), rideController.startRide);
-router.post('/complete', protect, authorize('driver', 'superadmin'), requireActiveSubscription, validate(rideActionSchema), rideController.completeRide);
+router.post('/complete', protect, authorize('driver', 'superadmin'), requireActiveSubscription, validate(completeRideSchema), rideController.completeRide);
 router.post('/collect-point', protect, authorize('driver', 'superadmin'), requireActiveSubscription, validate(collectPointSchema), rideController.collectPoint);
 
 module.exports = router;

@@ -7,6 +7,7 @@ const User = require('../../models/User');
 const redis = require('../../config/redis');
 const notificationService = require('../notificationService');
 const logger = require('../../config/logger');
+const { buildSafeOrderSummary } = require('../../utils/orderCodeHelper');
 
 const retryDeliverySearch = async (io, orderId) => {
   try {
@@ -114,6 +115,7 @@ const retryDeliverySearch = async (io, orderId) => {
           riderName: customer?.name || 'Client',
           riderProfilePicture: customer?.profilePicture,
           collectionPoints: ride.collectionPoints,
+          orderSummary: buildSafeOrderSummary(order),
           type: 'DELIVERY'
         });
       });

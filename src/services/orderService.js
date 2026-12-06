@@ -12,6 +12,7 @@ const AppError = require('../utils/AppError');
 const logger = require('../config/logger');
 
 const { createOrder } = require('./orderCreationService');
+const { ensureOrderCodes, sanitizeOrderForUser, buildSafeOrderSummary } = require('../utils/orderCodeHelper');
 
 const updateOrderStatus = async (orderId, status, comment, io, redisClient) => {
   const order = await Order.findById(orderId)
@@ -19,6 +20,9 @@ const updateOrderStatus = async (orderId, status, comment, io, redisClient) => {
     .populate('items.product');
 
   if (!order) throw new AppError('Commande introuvable', 404);
+
+  // Garantir la présence des codes de confiance (y compris sur anciennes commandes)
+  ensureOrderCodes(order);
 
   if (status === 'confirmed') {
     order.confirmedAt = Date.now();
@@ -121,6 +125,7 @@ const updateOrderStatus = async (orderId, status, comment, io, redisClient) => {
             riderName: order.customer.name,
             riderProfilePicture: order.customer.profilePicture,
             collectionPoints: ride.collectionPoints,
+            orderSummary: buildSafeOrderSummary(order),
             type: 'DELIVERY'
           });
         });
@@ -178,6 +183,8 @@ const updateOrderStatus = async (orderId, status, comment, io, redisClient) => {
   }
   else if (status === 'delivered') {
     order.deliveredAt = Date.now();
+    order.cashCollectedByDriver = true;
+    order.settlementStatus = 'pending';
     if (order.driver) {
       const sellerAmounts = new Map();
       for (const item of order.items) {
@@ -197,6 +204,7 @@ const updateOrderStatus = async (orderId, status, comment, io, redisClient) => {
           order: order._id,
           amount: amount,
           status: 'pending',
+          settlementCode: order.settlementCode,
           note: 'Création automatique suite à la livraison réussie de la commande'
         });
       }
@@ -251,8 +259,8 @@ const updateOrderStatus = async (orderId, status, comment, io, redisClient) => {
   await order.save();
 
   if (io) {
-    io.to(order.customer._id.toString()).emit('order_updated', order);
-    io.to(order.seller._id.toString()).emit('order_updated', order);
+    io.to(order.customer._id.toString()).emit('order_updated', sanitizeOrderForUser(order, 'customer'));
+    io.to(order.seller._id.toString()).emit('order_updated', sanitizeOrderForUser(order, 'seller'));
   }
 
   return order;
@@ -273,8 +281,8 @@ const cancelOrder = async (orderId, customerUser, io) => {
   await order.save();
 
   if (io) {
-    io.to(order.seller.toString()).emit('order_updated', order);
-    io.to(order.customer.toString()).emit('order_updated', order);
+    io.to(order.seller.toString()).emit('order_updated', sanitizeOrderForUser(order, 'seller'));
+    io.to(order.customer.toString()).emit('order_updated', sanitizeOrderForUser(order, 'customer'));
   }
   
   await sendNotification(
