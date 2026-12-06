@@ -19,13 +19,13 @@ const bannerSlideSchema = new mongoose.Schema({
   },
   badge: {
     type: String,
-    default: 'NOUVEAU',
+    default: '',
     maxlength: [20, 'Le badge ne peut pas dépasser 20 caractères']
   },
   layoutType: {
     type: String,
     enum: {
-      values: ['standard', 'background'],
+      values: ['standard', 'background', 'visual_only'],
       message: 'Type de disposition non supporté : {VALUE}'
     },
     default: 'standard'

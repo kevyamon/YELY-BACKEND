@@ -84,21 +84,34 @@ exports.createBanner = async (req, res, next) => {
       return next(new AppError("La vidéo de la bannière est obligatoire pour le format vidéo.", 400));
     }
 
+    const parsedCtaType = ctaType || 'none';
+    if (parsedCtaType === 'external' && (!ctaUrl || !String(ctaUrl).trim())) {
+      return next(new AppError("Veuillez fournir l'URL de redirection externe.", 400));
+    }
+    if (parsedCtaType === 'internal' && (!ctaRoute || !String(ctaRoute).trim())) {
+      return next(new AppError("Veuillez indiquer la page interne de redirection.", 400));
+    }
+
+    const resolvedLayout = layoutType || 'standard';
+    const resolvedBadge = badge !== undefined
+      ? badge
+      : (resolvedLayout === 'visual_only' ? '' : 'NOUVEAU');
+
     const banner = await BannerSlide.create({
-      title,
-      body,
-      badge: badge || 'NOUVEAU',
+      title: resolvedLayout === 'visual_only' ? '' : (title || ''),
+      body: resolvedLayout === 'visual_only' ? '' : (body || ''),
+      badge: resolvedLayout === 'visual_only' ? '' : resolvedBadge,
       animationType: animationType || 'none',
       image: imageUrl,
       video: videoUrl,
-      layoutType: layoutType || 'standard',
+      layoutType: resolvedLayout,
       mediaType: parsedMediaType,
       displayDuration: displayDuration ? Number(displayDuration) : null,
-      ctaType: ctaType || 'none',
-      ctaUrl,
-      ctaRoute,
-      ctaRouteParams,
-      ctaLabel: ctaLabel || 'Voir plus',
+      ctaType: parsedCtaType,
+      ctaUrl: parsedCtaType === 'external' ? String(ctaUrl).trim() : '',
+      ctaRoute: parsedCtaType === 'internal' ? String(ctaRoute).trim() : '',
+      ctaRouteParams: parsedCtaType === 'internal' ? (ctaRouteParams || '') : '',
+      ctaLabel: parsedCtaType !== 'none' ? (ctaLabel !== undefined ? ctaLabel : 'Voir plus') : '',
       order: order ? Number(order) : 0,
       isActive: isActive !== undefined ? isActive === 'true' || isActive === true : true
     });
@@ -148,6 +161,25 @@ exports.updateBanner = async (req, res, next) => {
     }
     if (updateData.displayDuration !== undefined) {
       updateData.displayDuration = updateData.displayDuration ? Number(updateData.displayDuration) : null;
+    }
+
+    if (updateData.layoutType === 'visual_only') {
+      updateData.title = '';
+      updateData.body = '';
+      updateData.badge = '';
+    }
+
+    if (updateData.ctaType === 'external' && (!updateData.ctaUrl || !String(updateData.ctaUrl).trim())) {
+      return next(new AppError("Veuillez fournir l'URL de redirection externe.", 400));
+    }
+    if (updateData.ctaType === 'internal' && (!updateData.ctaRoute || !String(updateData.ctaRoute).trim())) {
+      return next(new AppError("Veuillez indiquer la page interne de redirection.", 400));
+    }
+    if (updateData.ctaType === 'none') {
+      updateData.ctaUrl = '';
+      updateData.ctaRoute = '';
+      updateData.ctaRouteParams = '';
+      updateData.ctaLabel = '';
     }
 
     banner = await BannerSlide.findByIdAndUpdate(req.params.id, updateData, {
