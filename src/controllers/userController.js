@@ -99,7 +99,7 @@ const updateAvailability = async (req, res, next) => {
 
 const updateShopLocation = async (req, res, next) => {
   try {
-    const { coordinates, address } = req.body;
+    const { coordinates, address, locationPrecision } = req.body;
 
     if (req.user.role !== 'seller') {
       throw new AppError('Seuls les vendeurs peuvent définir la localisation de leur boutique.', 403);
@@ -124,6 +124,15 @@ const updateShopLocation = async (req, res, next) => {
       throw new AppError('L\'adresse de la boutique est requise.', 400);
     }
 
+    const cleanAddress = address.trim().slice(0, 220);
+    const cleanPrecision = typeof locationPrecision === 'string'
+      ? locationPrecision.trim().slice(0, 140)
+      : '';
+
+    const fullAddress = cleanPrecision && !cleanAddress.toLowerCase().includes(cleanPrecision.toLowerCase())
+      ? `${cleanAddress} — ${cleanPrecision}`
+      : cleanAddress;
+
     const user = await User.findByIdAndUpdate(
       req.user._id,
       {
@@ -131,27 +140,48 @@ const updateShopLocation = async (req, res, next) => {
           type: 'Point',
           coordinates: [longitude, latitude]
         },
-        address: address.trim()
+        address: fullAddress,
+        locationPrecision: cleanPrecision
       },
       { new: true, runValidators: true }
-    ).select('name email role currentLocation address shopName shopSlug');
+    ).select('name email role currentLocation address locationPrecision shopName shopSlug');
 
-    // AUTOMATISATION : Enregistrement de la boutique sur la carte en tant que POI de type SHOP
+    // AUTOMATISATION : Enregistrement de la boutique sur la carte (autorise les emplacements partagés / immeubles / POI)
     const poiName = user.shopName || user.name || 'Boutique Yely';
-    await POI.findOneAndUpdate(
-      { sellerId: user._id },
-      {
-        name: poiName,
-        latitude: latitude,
-        longitude: longitude,
-        type: 'SHOP',
-        sellerId: user._id,
-        icon: 'Ionicons/storefront', // Icône boutique dédiée
-        iconColor: '#9b59b6', // Couleur violette distincte
-        isActive: true
-      },
-      { upsert: true, new: true, runValidators: true }
-    );
+    const poiPayload = {
+      name: poiName,
+      latitude: latitude,
+      longitude: longitude,
+      address: fullAddress,
+      locationPrecision: cleanPrecision,
+      type: 'SHOP',
+      sellerId: user._id,
+      icon: 'Ionicons/storefront',
+      iconColor: '#9b59b6',
+      isActive: true
+    };
+
+    try {
+      await POI.findOneAndUpdate(
+        { sellerId: user._id },
+        poiPayload,
+        { upsert: true, new: true, runValidators: true }
+      );
+    } catch (poiErr) {
+      if (poiErr?.code === 11000) {
+        await POI.ensureMultiSellerIndexes();
+        await POI.findOneAndUpdate(
+          { sellerId: user._id },
+          poiPayload,
+          { upsert: true, new: true, runValidators: true }
+        ).catch(() => {});
+      }
+    }
+
+    try {
+      const redisClient = require('../config/redis');
+      await redisClient.del(`auth:user:${user._id}`);
+    } catch (_) {}
 
     // Notification socket temps réel
     const io = req.app.get('socketio');

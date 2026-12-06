@@ -132,6 +132,7 @@ const userSchema = new mongoose.Schema({
     coordinates: { type: [Number], default: [0, 0] }
   },
   address: { type: String, default: '' },
+  locationPrecision: { type: String, trim: true, default: '', maxlength: 140 },
 
   fcmToken: { type: String, default: null, select: false },
   appVersionCode: { type: Number, default: 0, index: true },

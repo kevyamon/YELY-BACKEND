@@ -45,6 +45,18 @@ const poiSchema = new mongoose.Schema(
       default: null,
       index: true,
     },
+    address: {
+      type: String,
+      trim: true,
+      default: '',
+      maxlength: 260,
+    },
+    locationPrecision: {
+      type: String,
+      trim: true,
+      default: '',
+      maxlength: 140,
+    },
     isSuggested: {
       type: Boolean,
       default: false,
@@ -72,5 +84,22 @@ const poiSchema = new mongoose.Schema(
 poiSchema.index({ latitude: 1, longitude: 1 });
 
 const POI = mongoose.model('POI', poiSchema);
+
+/**
+ * Supprime les anciens index uniques hérités (ex: name_1) sur la collection pois
+ * afin que plusieurs boutiques ou repères puissent partager les mêmes coordonnées ou un immeuble.
+ */
+POI.ensureMultiSellerIndexes = async () => {
+  try {
+    const indexes = await POI.collection.indexes();
+    for (const idx of indexes) {
+      if (idx.unique && idx.name !== '_id_' && idx.name !== 'sellerId_1') {
+        await POI.collection.dropIndex(idx.name);
+      }
+    }
+  } catch (_) {
+    // La collection peut ne pas encore exister au premier démarrage
+  }
+};
 
 module.exports = POI;

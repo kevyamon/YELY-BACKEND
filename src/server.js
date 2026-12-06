@@ -298,6 +298,9 @@ const startServer = async () => {
   try {
     await mongoose.connect(env.MONGO_URI);
     logger.info('[MONGODB] Base de donnees connectee');
+
+    const POI = require('./models/POI');
+    await POI.ensureMultiSellerIndexes();
     
     server.listen(env.PORT, '0.0.0.0', () => {
       logger.info(`[SERVER] Serveur Yely actif sur 0.0.0.0:${env.PORT}`);

@@ -27,6 +27,7 @@ const formatAuthUser = (user) => ({
   vehicle: user.vehicle,
   currentLocation: user.currentLocation,
   address: user.address,
+  locationPrecision: user.locationPrecision || '',
   verificationStatus: user.verificationStatus
 });
 
