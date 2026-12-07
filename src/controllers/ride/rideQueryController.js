@@ -86,14 +86,15 @@ const getCurrentRide = async (req, res, next) => {
       status: { $in: ['searching', 'negotiating', 'accepted', 'arrived', 'in_progress'] },
     };
 
-    const viewerRole = req.user.role === 'driver' ? 'driver' : 'rider';
+    const isDriverLike = ['driver', 'courier'].includes(req.user.role);
+    const viewerRole = isDriverLike ? 'driver' : 'rider';
     if (req.user.role === 'rider' || req.user.role === 'seller') {
       query.rider = req.user._id;
-    } else if (req.user.role === 'driver') {
+    } else if (isDriverLike) {
       query.driver = req.user._id;
     }
 
-    if (req.user.role === 'driver') {
+    if (isDriverLike) {
       const rides = await Ride.find(query)
         .sort({ createdAt: 1 })
         .populate('rider', 'name phone profilePicture')
@@ -149,7 +150,11 @@ const getRideById = async (req, res, next) => {
       return successResponse(res, null, 'Course introuvable');
     }
 
-    const viewerRole = req.user.role === 'driver' ? 'driver' : req.user.role === 'admin' || req.user.role === 'superadmin' ? 'admin' : 'rider';
+    const viewerRole = ['driver', 'courier'].includes(req.user.role)
+      ? 'driver'
+      : req.user.role === 'admin' || req.user.role === 'superadmin'
+        ? 'admin'
+        : 'rider';
     return successResponse(res, formatRidePayload(ride, viewerRole), 'Course récupérée avec succès');
   } catch (error) {
     return next(error);

@@ -102,8 +102,9 @@ io.use(async (socket, next) => {
 io.on('connection', (socket) => {
   const user = socket.user; 
   
+  const isDriverLike = user.role === 'driver' || user.role === 'courier';
   socket.join(user._id.toString());
-  if (user.role === 'driver') {
+  if (isDriverLike) {
     socket.join('drivers');
     
     // Auto-enregistrement Redis si disponible et a une position GPS
@@ -128,7 +129,7 @@ io.on('connection', (socket) => {
       try {
         const dbUser = await User.findById(user._id).select('_id isBanned isDeleted').lean();
         if (!dbUser || dbUser.isBanned || dbUser.isDeleted) {
-          if (user.role === 'driver') await redis.zrem('active_drivers', user._id.toString());
+          if (isDriverLike) await redis.zrem('active_drivers', user._id.toString());
           socket.emit('force_disconnect', { reason: 'SESSION_REVOKED' });
           socket.disconnect(true);
           return;
@@ -160,7 +161,7 @@ io.on('connection', (socket) => {
       if (false && speedKmH > 300 && !isDev) {
         socket.spoofStrikes += 1;
         if (socket.spoofStrikes >= 5) {
-          if (user.role === 'driver') await redis.zrem('active_drivers', user._id.toString());
+          if (isDriverLike) await redis.zrem('active_drivers', user._id.toString());
           socket.emit('force_disconnect', { reason: 'SPOOFING_DETECTED' });
           socket.disconnect(true);
           return;
@@ -177,7 +178,7 @@ io.on('connection', (socket) => {
     socket.lastCoords = [coords.longitude, coords.latitude];
 
     try {
-      if (user.role === 'driver') {
+      if (isDriverLike) {
         // Mise a jour de la position sans ecraser la TTL globale
         await redis.geoadd('active_drivers', coords.longitude, coords.latitude, user._id.toString());
 
@@ -288,7 +289,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('disconnect', async () => {
-    if (user.role === 'driver') {
+    if (isDriverLike) {
       await redis.zrem('active_drivers', user._id.toString());
     }
   });

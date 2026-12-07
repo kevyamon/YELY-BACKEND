@@ -69,10 +69,10 @@ const cancelRide = async (req, res, next) => {
            ride.driver, "Course annulée", "Le passager a annulé la demande.", "RIDE_CANCELLED", { rideId: rideId.toString() }
          ).catch(() => {});
        }
-    } else if (req.user.role === 'driver') {
+    } else if (['driver', 'courier'].includes(req.user.role)) {
        io.to(ride.rider.toString()).emit('ride_cancelled', { rideId });
        notificationService.sendNotification(
-         ride.rider, "Course annulée", "Le chauffeur a dû annuler la course.", "RIDE_CANCELLED", { rideId: rideId.toString() }
+         ride.rider, "Course annulée", `Le ${req.user.role === 'courier' ? 'livreur' : 'chauffeur'} a dû annuler la course.`, "RIDE_CANCELLED", { rideId: rideId.toString() }
        ).catch(() => {});
     }
 
@@ -92,7 +92,7 @@ const cancelRide = async (req, res, next) => {
                 "ORDER_CANCELLED",
                 { orderId: order._id.toString() }
               ).catch(() => {});
-            } else if (req.user.role === 'driver') {
+            } else if (['driver', 'courier'].includes(req.user.role)) {
               notificationService.sendNotification(
                 order.customer._id,
                 "Recherche de livreur relancée",

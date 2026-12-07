@@ -7,6 +7,7 @@ const CONSTANTS = {
   ROLES: {
     RIDER: 'rider',
     DRIVER: 'driver',
+    COURIER: 'courier',
     SELLER: 'seller',
     ADMIN: 'admin',
     SUPER_ADMIN: 'superadmin'

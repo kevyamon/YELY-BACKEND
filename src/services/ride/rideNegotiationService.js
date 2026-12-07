@@ -11,8 +11,17 @@ const logger = require('../../config/logger');
 const { generateFourDigitCode } = require('../../utils/orderCodeHelper');
 
 const lockRideForNegotiation = async (rideId, driverId) => {
-  const existing = await Ride.findOne({ _id: rideId, status: 'searching' }).select('type').lean();
+  const [actor, existing] = await Promise.all([
+    User.findById(driverId).select('role').lean(),
+    Ride.findOne({ _id: rideId, status: 'searching' }).select('type').lean()
+  ]);
+  if (!actor || !['driver', 'courier'].includes(actor.role)) {
+    throw new AppError('Compte non autorisé à accepter cette mission.', 403);
+  }
   if (!existing) throw new AppError('Course indisponible ou deja prise.', 409);
+  if (actor.role === 'courier' && existing.type !== 'DELIVERY') {
+    throw new AppError('Les comptes Livreurs ne peuvent effectuer que des livraisons.', 403);
+  }
 
   const setUpdate = {
     status: 'accepted',
@@ -48,8 +57,17 @@ const lockRideForNegotiation = async (rideId, driverId) => {
 };
 
 const submitPriceProposal = async (rideId, driverId, selectedAmount) => {
-  const ride = await Ride.findById(rideId);
+  const [actor, ride] = await Promise.all([
+    User.findById(driverId).select('role').lean(),
+    Ride.findById(rideId)
+  ]);
+  if (!actor || !['driver', 'courier'].includes(actor.role)) {
+    throw new AppError('Compte non autorisé pour cette action.', 403);
+  }
   if (!ride) throw new AppError('Session introuvable.', 404);
+  if (actor.role === 'courier' && ride.type !== 'DELIVERY') {
+    throw new AppError('Les comptes Livreurs ne peuvent effectuer que des livraisons.', 403);
+  }
 
   if (ride.type === 'DELIVERY') {
     if (ride.status !== 'searching') {

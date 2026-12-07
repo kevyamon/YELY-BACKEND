@@ -110,11 +110,11 @@ exports.getPendingDrivers = async (req, res, next) => {
     const page = Math.max(1, parseInt(req.query.page) || 1);
     const limit = 10;
     const skip = (page - 1) * limit;
-    const query = { role: 'driver', verificationStatus: 'pending' };
+    const query = { role: { $in: ['driver', 'courier'] }, verificationStatus: 'pending' };
 
     const [drivers, total] = await Promise.all([
       User.find(query)
-        .select('name phone email vehicle documents verificationStatus createdAt')
+        .select('name phone email role vehicle documents verificationStatus createdAt')
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit)
@@ -125,7 +125,7 @@ exports.getPendingDrivers = async (req, res, next) => {
     return successResponse(res, {
       drivers,
       pagination: { page, total, pages: Math.ceil(total / limit) }
-    }, "Chauffeurs en attente recuperes avec succes.");
+    }, "Chauffeurs et livreurs en attente recuperes avec succes.");
   } catch (error) {
     logger.error(`[PENDING DRIVERS ERROR] ${error.message}`);
     return next(new AppError("Erreur lors de la recuperation des validations d'identite.", 500));
@@ -142,8 +142,8 @@ exports.verifyDriver = async (req, res, next) => {
     }
 
     const driver = await User.findById(id);
-    if (!driver || driver.role !== 'driver') {
-      throw new AppError('Chauffeur introuvable.', 404);
+    if (!driver || !['driver', 'courier'].includes(driver.role)) {
+      throw new AppError('Chauffeur ou livreur introuvable.', 404);
     }
 
     driver.verificationStatus = decision;

@@ -41,7 +41,7 @@ router.get(
 router.post(
   '/initialize',
   protect,
-  authorize('driver', 'seller', 'admin', 'superadmin'),
+  authorize('driver', 'courier', 'seller', 'admin', 'superadmin'),
   initializePayment
 );
 

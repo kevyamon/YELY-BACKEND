@@ -88,13 +88,13 @@ const userSchema = new mongoose.Schema({
   role: {
     type: String,
     enum: {
-      values: ['rider', 'driver', 'seller', 'admin', 'superadmin'],
+      values: ['rider', 'driver', 'courier', 'seller', 'admin', 'superadmin'],
       message: 'Rôle {VALUE} non autorisé'
     },
     default: 'rider'
   },
   
-  // Préférences de missions (Uniquement pour driver)
+  // Préférences de missions (Pour driver et courier)
   deliveryPreferences: {
     isVtcActive: { type: Boolean, default: true },
     isDeliveryActive: { type: Boolean, default: true }
@@ -109,7 +109,7 @@ const userSchema = new mongoose.Schema({
 
   previousRole: {
     type: String,
-    enum: ['rider', 'driver', 'seller', null],
+    enum: ['rider', 'driver', 'courier', 'seller', null],
     default: null
   },
   isBanned: { type: Boolean, default: false, index: true },
@@ -155,7 +155,7 @@ const userSchema = new mongoose.Schema({
   
   vehicle: {
     category: { type: String, enum: ['ECHO', 'STANDARD', 'VIP'], default: null },
-    type: { type: String, enum: ['tvs', 'apsonic', 'salonie'], default: null },
+    type: { type: String, enum: ['tvs', 'apsonic', 'salonie', 'moto', null], default: null },
     model: { type: String, default: '' },
     plate: { type: String, default: '' },
     color: { type: String, default: '' }
@@ -186,7 +186,7 @@ userSchema.index({ currentLocation: '2dsphere' });
 userSchema.index({ isDeleted: 1, isBanned: 1, appVersionCode: 1 });
 
 userSchema.methods.syncSubscription = function() {
-  if (!this.subscription || (this.role !== 'driver' && this.role !== 'seller')) return false;
+  if (!this.subscription || !['driver', 'courier', 'seller'].includes(this.role)) return false;
   let changed = false;
   if (this.subscription.expiresAt) {
     const now = new Date();

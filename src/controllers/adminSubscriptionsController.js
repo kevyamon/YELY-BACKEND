@@ -11,7 +11,7 @@ exports.getSubscriptions = async (req, res) => {
     const limit = Math.min(50, parseInt(req.query.limit) || 20);
     const skip = (page - 1) * limit;
 
-    const filter = { role: { $in: ['driver', 'seller'] } };
+    const filter = { role: { $in: ['driver', 'courier', 'seller'] } };
 
     if (req.query.role) {
       filter.role = req.query.role;

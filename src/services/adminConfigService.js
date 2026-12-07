@@ -27,10 +27,10 @@ const logSystemAction = async (actorId, action, targetId, details) => {
 const getDashboardStats = async () => {
   const [totalRiders, totalDrivers, activeDrivers, pendingValidations, pendingDriverValidations, revenueData, settings] = await Promise.all([
     User.countDocuments({ role: 'rider' }),
-    User.countDocuments({ role: 'driver' }),
-    User.countDocuments({ role: 'driver', isAvailable: true }),
+    User.countDocuments({ role: { $in: ['driver', 'courier'] } }),
+    User.countDocuments({ role: { $in: ['driver', 'courier'] }, isAvailable: true }),
     Transaction.countDocuments({ status: 'PENDING' }),
-    User.countDocuments({ role: 'driver', verificationStatus: 'pending' }),
+    User.countDocuments({ role: { $in: ['driver', 'courier'] }, verificationStatus: 'pending' }),
     Transaction.aggregate([
       { $match: { status: 'COMPLETED' } },
       { $group: { _id: null, total: { $sum: '$amount' } } }

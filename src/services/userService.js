@@ -16,7 +16,7 @@ const getUserProfile = async (userId) => {
   const user = await User.findById(userId).select('-password -__v');
   if (!user) throw new AppError('Utilisateur introuvable.', 404);
 
-  if (user.role === 'driver' || user.role === 'seller') {
+  if (['driver', 'courier', 'seller'].includes(user.role)) {
     return await authService.resolveUserSubscription(user);
   }
 
@@ -49,12 +49,12 @@ const updateProfile = async (userId, updateData) => {
       if (val !== undefined) {
         if (key === 'type') {
           const normalizedType = String(val).trim().toLowerCase();
-          if (!['tvs', 'apsonic', 'salonie'].includes(normalizedType)) {
-            throw new AppError('Type de véhicule invalide (TVS ou Apsonic attendu).', 400);
+          if (!['tvs', 'apsonic', 'salonie', 'moto'].includes(normalizedType)) {
+            throw new AppError('Type de véhicule invalide (TVS, Apsonic ou Moto attendu).', 400);
           }
           setPayload['vehicle.type'] = normalizedType;
           if (!vehicleFields.model) {
-            setPayload['vehicle.model'] = normalizedType === 'apsonic' ? 'Apsonic' : 'TVS';
+            setPayload['vehicle.model'] = normalizedType === 'moto' ? 'Moto 2 roues' : (normalizedType === 'apsonic' ? 'Apsonic' : 'TVS');
           }
         } else {
           setPayload[`vehicle.${key}`] = typeof val === 'string' ? val.trim() : val;

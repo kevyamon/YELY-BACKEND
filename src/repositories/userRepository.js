@@ -28,7 +28,7 @@ const VEHICLE_CAPACITIES = {
   salonie: 4
 };
 
-const findAvailableDriversNear = async (coordinates, maxDistanceMeters, forfait, rejectedDriverIds = [], missionType = 'RIDE', passengersCount = 1) => {
+const findAvailableDriversNear = async (coordinates, maxDistanceMeters, forfait, rejectedDriverIds = [], missionType = 'RIDE', passengersCount = 1, allowedRoles = null) => {
   const safeLng = Number(coordinates[0]);
   const safeLat = Number(coordinates[1]);
 
@@ -73,10 +73,14 @@ const findAvailableDriversNear = async (coordinates, maxDistanceMeters, forfait,
   const settings = await Settings.findOne();
   const isGlobalFreeAccess = settings?.isGlobalFreeAccess || false;
 
+  const resolvedRoleFilter = missionType === 'DELIVERY'
+    ? (Array.isArray(allowedRoles) && allowedRoles.length > 0 ? { $in: allowedRoles } : { $in: ['courier', 'driver'] })
+    : 'driver';
+
   const query = {
-    role: 'driver',
+    role: resolvedRoleFilter,
     isBanned: false,
-    isDeleted: { $ne: true } // Tout chauffeur actif et non banni (vérification d'identité non bloquante)
+    isDeleted: { $ne: true } // Tout chauffeur/livreur actif et non banni (vérification d'identité non bloquante)
   };
 
   // Pooling intelligent: Si la course demandée est ECO, on inclut aussi les chauffeurs occupés (isAvailable: false)
@@ -133,7 +137,7 @@ const findAvailableDriversNear = async (coordinates, maxDistanceMeters, forfait,
       logger.info(`[DAO-USER] Validation MongoDB avec query: ${JSON.stringify(query)}`);
       
       drivers = await User.find(query)
-        .select('name phone vehicle currentLocation rating isAvailable')
+        .select('name phone role vehicle currentLocation rating isAvailable')
         .limit(30) // Augmenté pour permettre le filtrage asynchrone du pooling
         .lean()
         .exec();
@@ -158,24 +162,32 @@ const findAvailableDriversNear = async (coordinates, maxDistanceMeters, forfait,
       };
 
       drivers = await User.find(query)
-        .select('name phone vehicle currentLocation rating isAvailable')
+        .select('name phone role vehicle currentLocation rating isAvailable')
         .limit(30)
         .lean()
         .exec();
     }
 
+    // Priorité absolue aux livreurs moto (courier) devant les chauffeurs (driver) en livraison
+    if (missionType === 'DELIVERY' && drivers.length > 1) {
+      drivers.sort((a, b) => (a.role === 'courier' ? 0 : 1) - (b.role === 'courier' ? 0 : 1));
+    }
+
     // IMMUNITÉ DÉMO GOOGLE PLAY : Si aucun chauffeur n'est trouvé dans le rayon GPS (ex: test depuis les US/Europe),
     // injecter automatiquement les chauffeurs démo immunisés pour permettre le test de réservation.
     if (!drivers || drivers.length === 0) {
-      const DEMO_PHONES = ['0100000001', '0100000002', '0100000003', '+2250100000001', '+2250100000002', '+2250100000003'];
-      const demoDrivers = await User.find({
-        phone: { $in: DEMO_PHONES },
-        role: 'driver'
-      }).select('name phone vehicle currentLocation rating isAvailable').lean().exec();
-      
-      if (demoDrivers && demoDrivers.length > 0) {
-        logger.info(`[DAO-USER] Immunité Démo Google Play: ${demoDrivers.length} chauffeur(s) démo injecté(s) pour la recherche.`);
-        drivers = demoDrivers;
+      const allowDemoFallback = !Array.isArray(allowedRoles) || allowedRoles.includes('driver');
+      if (allowDemoFallback) {
+        const DEMO_PHONES = ['0100000001', '0100000002', '0100000003', '+2250100000001', '+2250100000002', '+2250100000003'];
+        const demoDrivers = await User.find({
+          phone: { $in: DEMO_PHONES },
+          role: { $in: ['driver', 'courier'] }
+        }).select('name phone role vehicle currentLocation rating isAvailable').lean().exec();
+        
+        if (demoDrivers && demoDrivers.length > 0) {
+          logger.info(`[DAO-USER] Immunité Démo Google Play: ${demoDrivers.length} chauffeur(s)/livreur(s) démo injecté(s) pour la recherche.`);
+          drivers = demoDrivers;
+        }
       }
     }
 
@@ -253,7 +265,7 @@ const findActiveDriversByIds = async (nearbyDriverIds, rejectedDriverIds = []) =
 
   const query = {
     _id: { $in: nearbyDriverIds },
-    role: 'driver',
+    role: { $in: ['driver', 'courier'] },
     isAvailable: true,
     isBanned: false
   };

@@ -36,7 +36,7 @@ const updateUserRole = async (userId, action, requesterId) => {
   if (user.role === 'superadmin') throw new AppError('Le SuperAdmin est intouchable.', 403);
 
   const transitions = {
-    'PROMOTE': { from: ['rider', 'driver'], to: 'admin' },
+    'PROMOTE': { from: ['rider', 'driver', 'courier'], to: 'admin' },
     'REVOKE': { from: ['admin'], to: 'rider' } 
   };
 

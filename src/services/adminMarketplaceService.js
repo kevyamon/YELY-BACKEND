@@ -114,7 +114,7 @@ const overrideMarketplaceOrder = async (orderId, body, requesterId, requesterNam
       order.driver = undefined;
     } else {
       const targetDriver = await User.findById(driverId);
-      if (!targetDriver || targetDriver.role !== 'driver') {
+      if (!targetDriver || !['driver', 'courier'].includes(targetDriver.role)) {
         throw new AppError("Le livreur spécifié est invalide.", 400);
       }
       order.driver = targetDriver._id;

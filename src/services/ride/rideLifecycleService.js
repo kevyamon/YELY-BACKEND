@@ -115,7 +115,7 @@ const createRideRequest = async (riderId, rideData, redisClient) => {
 const cancelRideAction = async (rideId, userId, userRole, reason, io = null) => {
   const query = { _id: rideId };
   if (userRole === 'rider') query.rider = userId;
-  else if (userRole === 'driver') query.driver = userId;
+  else if (['driver', 'courier'].includes(userRole)) query.driver = userId;
 
   const ride = await Ride.findOne(query);
   if (!ride) throw new AppError('Course introuvable ou accès refusé.', 404);
@@ -159,7 +159,7 @@ const cancelRideAction = async (rideId, userId, userRole, reason, io = null) => 
         order.history.push({ status: 'cancelled', comment: 'Annulée par le client (livraison annulée)', timestamp: Date.now() });
         await order.save();
         logger.info(`[MARKETPLACE CANCEL] Commande ${order._id} annulée suite à annulation de course par le client.`);
-      } else if (userRole === 'driver') {
+      } else if (['driver', 'courier'].includes(userRole)) {
         order.status = 'searching'; 
         order.driver = null;
         order.deliveryRideId = null;

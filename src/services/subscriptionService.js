@@ -23,7 +23,7 @@ const checkIsPioneer = async (userIdOrUser) => {
   if (!settings || !settings.isPioneerProgramActive || !settings.pioneerProgramStartedAt) return false;
 
   let user = userIdOrUser.role ? userIdOrUser : await User.findById(userIdOrUser);
-  if (!user || (user.role !== 'driver' && user.role !== 'seller')) return false;
+  if (!user || !['driver', 'courier', 'seller'].includes(user.role)) return false;
   if (new Date(user.createdAt) < new Date(settings.pioneerProgramStartedAt)) return false;
 
   const monthsUsed = user.subscription?.pioneerMonthsUsed || 0;

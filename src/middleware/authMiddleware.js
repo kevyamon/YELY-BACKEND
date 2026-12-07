@@ -128,8 +128,8 @@ const requireActiveSubscription = async (req, res, next) => {
       throw new AppError('Vous n\'êtes pas connecté. Veuillez vous connecter.', 401);
     }
 
-    // L'abonnement ne concerne que les chauffeurs et les vendeurs
-    if (user.role === 'driver' || user.role === 'seller') {
+    // L'abonnement ne concerne que les chauffeurs, livreurs et vendeurs
+    if (['driver', 'courier', 'seller'].includes(user.role)) {
       // Si un chauffeur repasse offline (isAvailable: false), on l'autorise sans abonnement
       if (req.body && req.body.isAvailable === false) {
         return next();

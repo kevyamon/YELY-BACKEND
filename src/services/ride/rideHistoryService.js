@@ -53,7 +53,7 @@ const getRideHistory = async (user, page = 1, limit = 20) => {
   const skip = (page - 1) * limit;
   const filter = {};
   
-  if (user.role === 'driver') {
+  if (['driver', 'courier'].includes(user.role)) {
     filter.driver = user._id;
     filter.hiddenForDriver = { $ne: true };
   } else {
@@ -88,7 +88,7 @@ const hideRideFromHistory = async (user, rideId) => {
   const ride = await Ride.findById(rideId);
   if (!ride) throw new AppError("Course introuvable.", 404);
 
-  if (user.role === 'driver' && ride.driver && ride.driver.toString() === user._id.toString()) {
+  if (['driver', 'courier'].includes(user.role) && ride.driver && ride.driver.toString() === user._id.toString()) {
     ride.hiddenForDriver = true;
   } else if (ride.rider && ride.rider.toString() === user._id.toString()) {
     ride.hiddenForRider = true;
@@ -101,7 +101,7 @@ const hideRideFromHistory = async (user, rideId) => {
 };
 
 const hideAllRidesFromHistory = async (user) => {
-  if (user.role === 'driver') {
+  if (['driver', 'courier'].includes(user.role)) {
     await Ride.updateMany(
       { driver: user._id, status: { $in: ['completed', 'cancelled'] } },
       { $set: { hiddenForDriver: true } }

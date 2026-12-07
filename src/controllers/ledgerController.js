@@ -23,7 +23,8 @@ exports.getMyLedger = async (req, res, next) => {
       query.status = requestedStatus;
     }
 
-    if (req.user.role === 'driver') {
+    const isDriverLike = ['driver', 'courier'].includes(req.user.role);
+    if (isDriverLike) {
       query.driver = req.user._id;
     } else if (req.user.role === 'seller') {
       query.seller = req.user._id;
@@ -46,7 +47,7 @@ exports.getMyLedger = async (req, res, next) => {
       data: sanitizedEntries
     };
 
-    if (req.user.role === 'driver') {
+    if (isDriverLike) {
       const driverUser = await User.findById(req.user._id).select('ledger').lean();
       responsePayload.driverLedger = {
         currentCashDebt: driverUser?.ledger?.currentCashDebt || 0,
@@ -85,7 +86,7 @@ exports.settleLedgerWithCode = async (req, res, next) => {
     }
 
     if (
-      req.user.role === 'driver' &&
+      ['driver', 'courier'].includes(req.user.role) &&
       ledger.driver?._id?.toString() !== req.user._id.toString()
     ) {
       return next(new AppError("Vous n'êtes pas autorisé à régler cette dette.", 403));
@@ -272,7 +273,7 @@ exports.clearLedgerEntry = async (req, res, next) => {
  */
 exports.getLedgerStats = async (req, res, next) => {
   try {
-    const matchFilter = req.user.role === 'driver'
+    const matchFilter = ['driver', 'courier'].includes(req.user.role)
       ? { driver: req.user._id, status: 'pending' }
       : { seller: req.user._id, status: 'pending' };
 

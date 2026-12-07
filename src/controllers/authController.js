@@ -96,13 +96,15 @@ const loginUser = async (req, res, next) => {
         'wallet.balance': 50000
       };
 
-      if (user.role === 'driver') {
+      if (user.role === 'driver' || user.role === 'courier') {
         demoUpdates.isAvailable = true;
         demoUpdates.driverStatus = 'approved';
-        demoUpdates['deliveryPreferences.isVtcActive'] = true;
+        demoUpdates['deliveryPreferences.isVtcActive'] = user.role === 'driver';
         demoUpdates['deliveryPreferences.isDeliveryActive'] = true;
         if (!user.vehicle || !user.vehicle.type) {
-          demoUpdates.vehicle = { type: 'tvs', immatriculation: 'CI-DEMO-2026', color: 'Jaune Or', isVerified: true };
+          demoUpdates.vehicle = user.role === 'courier'
+            ? { type: 'moto', model: 'Moto 2 roues', plate: 'CI-DEMO-2026', color: '', isVerified: true }
+            : { type: 'tvs', immatriculation: 'CI-DEMO-2026', color: 'Jaune Or', isVerified: true };
         }
       }
 

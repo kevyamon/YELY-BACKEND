@@ -20,14 +20,48 @@ const dispatchToNearbyDrivers = async (ride, radius) => {
   const originCoords = ride.origin.coordinates;
   const excludedDrivers = [...(ride.rejectedDrivers || []), ...(ride.notifiedDrivers || [])];
 
-  const drivers = await userRepository.findAvailableDriversNear(
-    originCoords,
-    radius,
-    ride.forfait,
-    excludedDrivers,
-    ride.type,
-    ride.passengersCount
-  );
+  let allowedRoles = null;
+  let drivers = [];
+
+  if (ride.type === 'DELIVERY') {
+    if (radius <= 1000) {
+      drivers = await userRepository.findAvailableDriversNear(
+        originCoords,
+        radius,
+        ride.forfait,
+        excludedDrivers,
+        ride.type,
+        ride.passengersCount,
+        ['courier']
+      );
+
+      if (drivers.length === 0) {
+        const anyCourierOnline = await User.exists({
+          role: 'courier',
+          isAvailable: true,
+          isBanned: false,
+          isDeleted: { $ne: true }
+        });
+        if (!anyCourierOnline) {
+          allowedRoles = ['driver'];
+        }
+      }
+    } else {
+      allowedRoles = ['courier', 'driver'];
+    }
+  }
+
+  if (ride.type !== 'DELIVERY' || allowedRoles !== null) {
+    drivers = await userRepository.findAvailableDriversNear(
+      originCoords,
+      radius,
+      ride.forfait,
+      excludedDrivers,
+      ride.type,
+      ride.passengersCount,
+      allowedRoles
+    );
+  }
 
   if (drivers.length > 0) {
     logger.info(`[DISPATCH] ${drivers.length} nouveaux chauffeurs trouves dans un rayon de ${radius}m pour la course ${ride._id}.`);

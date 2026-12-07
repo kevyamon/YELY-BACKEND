@@ -342,28 +342,34 @@ const verifyIdentity = async (req, res, next) => {
     const { vehicleType, vehicleModel, vehiclePlate, vehicleColor, model, plate, color } = req.body;
     const normalizedType = vehicleType ? String(vehicleType).trim().toLowerCase() : '';
 
-    if (req.user.role !== 'driver') {
-      throw new AppError('Seuls les chauffeurs peuvent soumettre une vérification d\'identité.', 403);
+    if (!['driver', 'courier'].includes(req.user.role)) {
+      throw new AppError('Seuls les chauffeurs et livreurs peuvent soumettre une vérification d\'identité.', 403);
     }
 
-    if (normalizedType && !['tvs', 'apsonic'].includes(normalizedType)) {
-      throw new AppError('Type de véhicule invalide. Doit être TVS ou Apsonic.', 400);
+    if (normalizedType && !['tvs', 'apsonic', 'moto'].includes(normalizedType)) {
+      throw new AppError('Type de véhicule invalide. Doit être TVS, Apsonic ou Moto.', 400);
     }
 
     const user = await User.findById(userId);
     if (!user) throw new AppError('Utilisateur introuvable.', 404);
 
     const updateData = {};
-    if (normalizedType) updateData['vehicle.type'] = normalizedType;
+    const effectiveType = normalizedType || (user.role === 'courier' ? 'moto' : '');
+    if (effectiveType) updateData['vehicle.type'] = effectiveType;
     const resolvedModel = vehicleModel || model;
-    const resolvedColor = vehicleColor || color || (resolvedModel && !['tvs', 'apsonic'].includes(String(resolvedModel).trim().toLowerCase()) ? resolvedModel : '');
+    const resolvedColor = user.role === 'courier'
+      ? ''
+      : (vehicleColor || color || (resolvedModel && !['tvs', 'apsonic', 'moto'].includes(String(resolvedModel).trim().toLowerCase()) ? resolvedModel : ''));
     const resolvedPlate = vehiclePlate || plate;
     if (resolvedColor) updateData['vehicle.color'] = String(resolvedColor).trim();
-    if (resolvedPlate) updateData['vehicle.plate'] = String(resolvedPlate).trim();
-    if (resolvedModel) {
+    if (resolvedPlate !== undefined) updateData['vehicle.plate'] = String(resolvedPlate).trim();
+    if (user.role === 'courier') {
+      updateData['vehicle.model'] = 'Moto 2 roues';
+      updateData['vehicle.color'] = '';
+    } else if (resolvedModel) {
       updateData['vehicle.model'] = String(resolvedModel).trim();
-    } else if (normalizedType) {
-      updateData['vehicle.model'] = normalizedType === 'apsonic' ? 'Apsonic' : 'TVS';
+    } else if (effectiveType) {
+      updateData['vehicle.model'] = effectiveType === 'apsonic' ? 'Apsonic' : 'TVS';
     }
 
     const logger = require('../config/logger');

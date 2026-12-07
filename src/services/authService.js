@@ -72,17 +72,32 @@ const register = async (userData) => {
   }
 
   const shopNameTrimmed = userData.shopName ? String(userData.shopName).trim() : '';
-
-  const newUser = await User.create({
+  const finalRole = userData.role || 'rider';
+  const createPayload = {
     name: userData.name,
     shopName: shopNameTrimmed,
     email: userData.email,
     phone: userData.phone,
     password: userData.password,
-    role: userData.role || 'rider'
-  });
+    role: finalRole
+  };
 
-  if (newUser.role === 'driver' || newUser.role === 'seller') {
+  if (finalRole === 'courier') {
+    createPayload.vehicle = {
+      type: 'moto',
+      model: 'Moto 2 roues',
+      plate: '',
+      color: ''
+    };
+    createPayload.deliveryPreferences = {
+      isVtcActive: false,
+      isDeliveryActive: true
+    };
+  }
+
+  const newUser = await User.create(createPayload);
+
+  if (['driver', 'courier', 'seller'].includes(newUser.role)) {
     return await resolveUserSubscription(newUser);
   }
   return newUser.toObject();
@@ -138,7 +153,7 @@ const login = async (identifier, password, clientPlatform) => {
     await User.updateOne({ _id: user._id }, { loginAttempts: 0, $unset: { lockUntil: 1 } });
   }
 
-  if (user.role === 'driver' || user.role === 'seller') {
+  if (['driver', 'courier', 'seller'].includes(user.role)) {
     return await resolveUserSubscription(user);
   }
   return user.toObject();
@@ -195,7 +210,7 @@ const validateSessionForRefresh = async (token, clientPlatform) => {
     if (user.isDeleted) throw new AppError('Session invalide, ce compte est supprime.', 403);
     if (user.isBanned) throw new AppError(`Session revoquee. Compte suspendu: ${user.banReason}`, 403);
 
-    if (user.role === 'driver' || user.role === 'seller') {
+    if (['driver', 'courier', 'seller'].includes(user.role)) {
       return await resolveUserSubscription(user);
     }
     return user.toObject();
@@ -215,7 +230,13 @@ const updateAvailability = async (userId, isAvailable) => {
     throw new AppError("Veuillez d'abord sélectionner votre type de véhicule (TVS 4 places ou Apsonic 6 places) avant de passer en ligne.", 400);
   }
 
-  return await User.findByIdAndUpdate(userId, { isAvailable }, { new: true, runValidators: false });
+  const updateFields = { isAvailable };
+  if (user.role === 'courier' && user.vehicle?.type !== 'moto') {
+    updateFields['vehicle.type'] = 'moto';
+    updateFields['vehicle.model'] = 'Moto 2 roues';
+  }
+
+  return await User.findByIdAndUpdate(userId, updateFields, { new: true, runValidators: false });
 };
 
 const loginWithGoogle = async ({ email, name, profilePicture, role = 'rider', isLoginOnly = false }) => {
@@ -229,19 +250,24 @@ const loginWithGoogle = async ({ email, name, profilePicture, role = 'rider', is
       throw new AppError(`Aucun compte Yély n'est associé à l'adresse e-mail ${normalizedEmail}. Veuillez d'abord cliquer sur "Créer un compte".`, 404);
     }
     const randomPass = crypto.randomBytes(16).toString('hex');
-    user = await User.create({
+    const googlePayload = {
       name: name || 'Utilisateur Google',
       email: normalizedEmail,
       profilePicture: profilePicture || '',
       role: role || 'rider',
       password: randomPass
-    });
+    };
+    if (googlePayload.role === 'courier') {
+      googlePayload.vehicle = { type: 'moto', model: 'Moto 2 roues', plate: '', color: '' };
+      googlePayload.deliveryPreferences = { isVtcActive: false, isDeliveryActive: true };
+    }
+    user = await User.create(googlePayload);
   }
 
   if (user.isDeleted) throw new AppError('Ce compte a été supprimé.', 403);
   if (user.isBanned) throw new AppError(`Ce compte est suspendu: ${user.banReason}`, 403);
 
-  if (user.role === 'driver' || user.role === 'seller') {
+  if (['driver', 'courier', 'seller'].includes(user.role)) {
     return await resolveUserSubscription(user);
   }
   return user.toObject ? user.toObject() : user;
