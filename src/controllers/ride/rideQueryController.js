@@ -2,20 +2,45 @@
 // SOUS-CONTROLEUR RIDE - Estimations, état en cours et requêtes
 // STANDARD: Industriel / Bank Grade
 
-const rideService = require('../../services/ride/rideLifecycleService'); 
+const rideService = require('../../services/ride/rideLifecycleService');
 const AppError = require('../../utils/AppError');
 const { successResponse } = require('../../utils/responseHandler');
 const Ride = require('../../models/Ride');
-const { buildSafeOrderSummary } = require('../../utils/orderCodeHelper');
-
+const { buildSafeOrderSummary, sanitizeRideForUser } = require('../../utils/orderCodeHelper');
 const pricingService = require('../../services/pricingService');
+
+const formatRidePayload = (rideDoc, viewerRole) => {
+  const safeRide = sanitizeRideForUser(rideDoc, viewerRole);
+  if (!safeRide) return null;
+
+  return {
+    ...safeRide,
+    id: safeRide._id,
+    rideId: safeRide._id,
+    orderId: safeRide.orderId?._id || safeRide.orderId || null,
+    orderSummary:
+      safeRide.orderId && typeof safeRide.orderId === 'object'
+        ? buildSafeOrderSummary(safeRide.orderId)
+        : null,
+    searchRadius: safeRide.currentSearchRadius,
+    riderName: safeRide.rider?.name,
+    riderPhone: safeRide.rider?.phone,
+    riderProfilePicture: safeRide.rider?.profilePicture,
+    driverName: safeRide.driver?.name,
+    driverPhone: safeRide.driver?.phone,
+    driverProfilePicture: safeRide.driver?.profilePicture,
+    driverLocation: safeRide.driver?.currentLocation,
+    vehicle: safeRide.driver?.vehicle || null,
+    driverVerificationStatus: safeRide.driver?.verificationStatus || 'none',
+  };
+};
 
 const estimateRide = async (req, res, next) => {
   try {
     let { pickupLat, pickupLng, dropoffLat, dropoffLng, passengersCount, weather } = req.query;
-    
+
     if (!pickupLat || !pickupLng || !dropoffLat || !dropoffLng) {
-      throw new AppError('Coordonnees GPS manquantes pour l\'estimation', 400);
+      throw new AppError("Coordonnees GPS manquantes pour l'estimation", 400);
     }
 
     if (typeof pickupLat === 'string') pickupLat = pickupLat.replace(',', '.');
@@ -25,29 +50,28 @@ const estimateRide = async (req, res, next) => {
 
     const origin = [parseFloat(pickupLng), parseFloat(pickupLat)];
     const destination = [parseFloat(dropoffLng), parseFloat(dropoffLat)];
-    
+
     if (origin.some(isNaN) || destination.some(isNaN)) {
       throw new AppError('Format de coordonnees GPS invalide', 400);
     }
 
     const distance = await rideService.getRouteDistance(origin, destination);
-    
-    // Calcul des prix dynamiques et plafonnés
+
     const pricingResult = await pricingService.generatePriceOptions(
-      origin, 
-      destination, 
-      distance, 
-      passengersCount || 1, 
-      false, 
+      origin,
+      destination,
+      distance,
+      passengersCount || 1,
+      false,
       weather || 'sunny'
     );
 
-    const ecoPrice = pricingResult.options.find(o => o.label === 'ECO')?.amount || 200;
-    const vipPrice = pricingResult.options.find(o => o.label === 'VIP')?.amount || 700;
+    const ecoPrice = pricingResult.options.find((o) => o.label === 'ECO')?.amount || 200;
+    const vipPrice = pricingResult.options.find((o) => o.label === 'VIP')?.amount || 700;
 
     const vehicles = [
       { id: '1', type: 'echo', name: 'Partagé', duration: Math.max(1, Math.ceil(distance * 3)), price: ecoPrice },
-      { id: '2', type: 'vip', name: 'Privé (Seul)', duration: Math.max(1, Math.ceil(distance * 1.5)), price: vipPrice }
+      { id: '2', type: 'vip', name: 'Privé (Seul)', duration: Math.max(1, Math.ceil(distance * 1.5)), price: vipPrice },
     ];
 
     return successResponse(res, { distance, vehicles }, 'Estimation reussie');
@@ -59,16 +83,42 @@ const estimateRide = async (req, res, next) => {
 const getCurrentRide = async (req, res, next) => {
   try {
     const query = {
-      status: { $in: ['searching', 'negotiating', 'accepted', 'arrived', 'in_progress'] }
+      status: { $in: ['searching', 'negotiating', 'accepted', 'arrived', 'in_progress'] },
     };
 
+    const viewerRole = req.user.role === 'driver' ? 'driver' : 'rider';
     if (req.user.role === 'rider' || req.user.role === 'seller') {
       query.rider = req.user._id;
     } else if (req.user.role === 'driver') {
       query.driver = req.user._id;
     }
 
+    if (req.user.role === 'driver') {
+      const rides = await Ride.find(query)
+        .sort({ createdAt: 1 })
+        .populate('rider', 'name phone profilePicture')
+        .populate('driver', 'name phone vehicle currentLocation profilePicture verificationStatus')
+        .populate('collectionPoints.seller', 'name phone profilePicture address')
+        .populate('orderId', '_id status itemsPrice deliveryPrice totalPrice cashCollectedByDriver settlementStatus')
+        .lean();
+
+      if (!rides || rides.length === 0) {
+        return successResponse(res, null, 'Aucune course en cours');
+      }
+
+      const formattedList = rides.map((r) => formatRidePayload(r, 'driver'));
+      return successResponse(
+        res,
+        {
+          ...formattedList[0],
+          activeRides: formattedList,
+        },
+        'Courses en cours recuperees'
+      );
+    }
+
     const currentRide = await Ride.findOne(query)
+      .sort({ createdAt: -1 })
       .populate('rider', 'name phone profilePicture')
       .populate('driver', 'name phone vehicle currentLocation profilePicture verificationStatus')
       .populate('collectionPoints.seller', 'name phone profilePicture address')
@@ -79,27 +129,7 @@ const getCurrentRide = async (req, res, next) => {
       return successResponse(res, null, 'Aucune course en cours');
     }
 
-    const formattedRide = {
-      ...currentRide,
-      id: currentRide._id,
-      rideId: currentRide._id,
-      orderId: currentRide.orderId?._id || currentRide.orderId || null,
-      orderSummary: currentRide.orderId && typeof currentRide.orderId === 'object'
-        ? buildSafeOrderSummary(currentRide.orderId)
-        : null,
-      searchRadius: currentRide.currentSearchRadius, 
-      riderName: currentRide.rider?.name,
-      riderPhone: currentRide.rider?.phone,
-      riderProfilePicture: currentRide.rider?.profilePicture,
-      driverName: currentRide.driver?.name,
-      driverPhone: currentRide.driver?.phone,
-      driverProfilePicture: currentRide.driver?.profilePicture,
-      driverLocation: currentRide.driver?.currentLocation,
-      vehicle: currentRide.driver?.vehicle || null,
-      driverVerificationStatus: currentRide.driver?.verificationStatus || 'none',
-    };
-
-    return successResponse(res, formattedRide, 'Course en cours recuperee');
+    return successResponse(res, formatRidePayload(currentRide, viewerRole), 'Course en cours recuperee');
   } catch (error) {
     return next(error);
   }
@@ -119,27 +149,8 @@ const getRideById = async (req, res, next) => {
       return successResponse(res, null, 'Course introuvable');
     }
 
-    const formattedRide = {
-      ...ride,
-      id: ride._id,
-      rideId: ride._id,
-      orderId: ride.orderId?._id || ride.orderId || null,
-      orderSummary: ride.orderId && typeof ride.orderId === 'object'
-        ? buildSafeOrderSummary(ride.orderId)
-        : null,
-      searchRadius: ride.currentSearchRadius, 
-      riderName: ride.rider?.name,
-      riderPhone: ride.rider?.phone,
-      riderProfilePicture: ride.rider?.profilePicture,
-      driverName: ride.driver?.name,
-      driverPhone: ride.driver?.phone,
-      driverProfilePicture: ride.driver?.profilePicture,
-      driverLocation: ride.driver?.currentLocation,
-      vehicle: ride.driver?.vehicle || null,
-      driverVerificationStatus: ride.driver?.verificationStatus || 'none',
-    };
-
-    return successResponse(res, formattedRide, 'Course récupérée avec succès');
+    const viewerRole = req.user.role === 'driver' ? 'driver' : req.user.role === 'admin' || req.user.role === 'superadmin' ? 'admin' : 'rider';
+    return successResponse(res, formatRidePayload(ride, viewerRole), 'Course récupérée avec succès');
   } catch (error) {
     return next(error);
   }
@@ -148,5 +159,5 @@ const getRideById = async (req, res, next) => {
 module.exports = {
   estimateRide,
   getCurrentRide,
-  getRideById
+  getRideById,
 };

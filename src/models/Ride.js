@@ -96,6 +96,11 @@ const rideSchema = new mongoose.Schema({
   // Securite : Nettoyage automatique des sessions de negociation orphelines
   negotiationStartedAt: { type: Date },
 
+  // Codes de confiance trajet (4 chiffres, supprimes des utilisation ou apres 24h)
+  pickupCode: { type: String, default: undefined },
+  completionCode: { type: String, default: undefined },
+  codesGeneratedAt: { type: Date, default: undefined },
+
   // Tracabilite des etapes de la course
   createdAt: { type: Date, default: Date.now },
   acceptedAt: { type: Date },

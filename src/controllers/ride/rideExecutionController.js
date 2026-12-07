@@ -12,7 +12,7 @@ const { successResponse } = require('../../utils/responseHandler');
 
 const markAsArrived = async (req, res, next) => {
   try {
-    const { rideId, deliveryCode, cashConfirmed } = req.body;
+    const { rideId, deliveryCode, completionCode, cashConfirmed } = req.body;
     
     if (!rideId) {
       throw new AppError('L\'identifiant de la course est manquant.', 400);
@@ -39,26 +39,35 @@ const markAsArrived = async (req, res, next) => {
 
 const startRide = async (req, res, next) => {
   try {
-    const { rideId, deliveryCode, cashConfirmed } = req.body;
+    const { rideId, pickupCode } = req.body;
     
     if (!rideId) {
       throw new AppError('L\'identifiant de la course est manquant.', 400);
     }
 
-    const ride = await rideService.startRideSession(req.user._id, rideId, req.app.get('socketio'));
+    const ride = await rideService.startRideSession(req.user._id, rideId, req.app.get('socketio'), {
+      pickupCode
+    });
     
     req.app.get('socketio').to(ride.rider.toString()).emit('ride_started', { 
       rideId: ride._id, 
-      startedAt: ride.startedAt 
+      startedAt: ride.startedAt,
+      completionCode: ride.completionCode || undefined
     });
 
     notificationService.sendNotification(
-      ride.rider, "Course démarrée", "Votre course a commencé. Bonne route !", "RIDE_STARTED", { rideId: ride._id.toString() }
+      ride.rider,
+      "Course démarrée",
+      ride.completionCode
+        ? `Votre trajet a commencé. Code de fin de course : ${ride.completionCode}. Bonne route !`
+        : "Votre course a commencé. Bonne route !",
+      "RIDE_STARTED",
+      { rideId: ride._id.toString() }
     ).catch(() => {});
     
     logger.info(`[RIDE EXECUTION] Course ${rideId} demarree (Statut: in_progress). Driver ID: ${req.user._id}`);
     
-    return successResponse(res, { status: 'in_progress' }, 'En route');
+    return successResponse(res, { rideId: ride._id, status: 'in_progress', startedAt: ride.startedAt }, 'En route');
   } catch (error) {
     return next(error);
   }
@@ -66,7 +75,7 @@ const startRide = async (req, res, next) => {
 
 const completeRide = async (req, res, next) => {
   try {
-    const { rideId, deliveryCode, cashConfirmed } = req.body;
+    const { rideId, deliveryCode, completionCode, cashConfirmed } = req.body;
     
     if (!rideId) {
       throw new AppError('L\'identifiant de la course est manquant.', 400);
@@ -75,6 +84,7 @@ const completeRide = async (req, res, next) => {
     const io = req.app.get('socketio');
     const ride = await rideService.completeRideSession(req.user._id, rideId, io, {
       deliveryCode,
+      completionCode,
       cashConfirmed
     });
     
@@ -87,7 +97,12 @@ const completeRide = async (req, res, next) => {
 
     io.to(req.user._id.toString()).emit('ride_completed', { 
       rideId: ride._id, 
-      finalPrice: ride.price 
+      finalPrice: ride.price,
+      stats: {
+        totalRides: updatedDriver.totalRides,
+        totalEarnings: updatedDriver.totalEarnings,
+        rating: updatedDriver.rating
+      }
     });
 
     notificationService.sendNotification(
@@ -116,6 +131,7 @@ const completeRide = async (req, res, next) => {
     }
     
     return successResponse(res, { 
+      rideId: ride._id,
       status: 'completed', 
       finalPrice: ride.price,
       stats: {

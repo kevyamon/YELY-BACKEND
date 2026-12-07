@@ -13,7 +13,7 @@ const logger = require('../../config/logger');
 
 // Modules auxiliaires modularisés
 const { calculateHaversineDistance } = require('./rideHelpers');
-const { sanitizeOrderForUser } = require('../../utils/orderCodeHelper');
+const { sanitizeOrderForUser, generateDistinctCompletionCode } = require('../../utils/orderCodeHelper');
 const rideGeofenceService = require('./rideGeofenceService');
 const rideHistoryService = require('./rideHistoryService');
 const rideCompletionService = require('./rideCompletionService');
@@ -42,7 +42,7 @@ const markRideAsArrived = async (driverId, rideId) => {
   return ride;
 };
 
-const startRideSession = async (driverId, rideId, io) => {
+const startRideSession = async (driverId, rideId, io, options = {}) => {
   const ride = await Ride.findOne({ _id: rideId, driver: driverId });
   
   if (!ride) {
@@ -66,21 +66,34 @@ const startRideSession = async (driverId, rideId, io) => {
     }
   }
 
-  const driver = await User.findById(driverId);
-  if (driver?.currentLocation?.coordinates) {
-    const dist = calculateHaversineDistance(
-      driver.currentLocation.coordinates,
-      ride.origin.coordinates
-    );
-    if (dist > 0.15) {
-      logger.warn(`[SECURITY] Fraude evitee (Start Ride). Driver: ${driverId}, Dist: ${dist}km`);
-      throw new AppError(`Securite : Vous etes trop loin du point de rencontre (${(dist * 1000).toFixed(0)}m). Tolerance : 150m.`, 403);
+  let nextCompletionCode;
+  if (ride.type !== 'DELIVERY') {
+    if (ride.pickupCode) {
+      const submittedCode = String(options?.pickupCode || '').trim();
+      if (!submittedCode || submittedCode !== String(ride.pickupCode).trim()) {
+        throw new AppError('Code de montée invalide. Demandez les 4 chiffres affichés sur le téléphone du passager.', 400);
+      }
     }
+    nextCompletionCode = generateDistinctCompletionCode(ride.pickupCode);
   }
 
-  ride.status = 'in_progress';
-  ride.startedAt = new Date();
-  await ride.save();
+  const startedAt = new Date();
+  const updateOps = {
+    $set: {
+      status: 'in_progress',
+      startedAt
+    },
+    $unset: {
+      pickupCode: 1
+    }
+  };
+  if (nextCompletionCode) {
+    updateOps.$set.completionCode = nextCompletionCode;
+    updateOps.$set.codesGeneratedAt = startedAt;
+  }
+
+  const updatedRide = await Ride.findByIdAndUpdate(ride._id, updateOps, { new: true });
+  const driver = await User.findById(driverId).select('name');
 
   // --- COUPLAGE D'ÉTAT MARKETPLACE (PICKED UP) ---
   if (ride.type === 'DELIVERY' && ride.orderId) {
@@ -89,6 +102,7 @@ const startRideSession = async (driverId, rideId, io) => {
     if (order) {
       order.status = 'picked_up';
       order.pickedUpAt = Date.now();
+      order.pickupCode = undefined;
       order.history.push({ status: 'picked_up', comment: 'Colis récupéré par le livreur', timestamp: Date.now() });
       await order.save();
       
@@ -100,14 +114,14 @@ const startRideSession = async (driverId, rideId, io) => {
       notificationService.sendNotification(
         order.customer._id,
         "Colis récupéré",
-        `Votre livreur ${driver.name || 'Yély'} a récupéré votre commande. Il est en route.`,
+        `Votre livreur ${driver?.name || 'Yély'} a récupéré votre commande. Il est en route.`,
         "ORDER_UPDATE",
         { orderId: order._id.toString() }
       ).catch(() => {});
     }
   }
   
-  return ride;
+  return updatedRide || ride;
 };
 
 const completeRideSession = rideCompletionService.completeRideSession;
@@ -157,6 +171,7 @@ const collectPointAction = async (rideId, driverId, sellerId, io = null, pickupC
         order.status = 'picked_up';
         order.pickedUpAt = Date.now();
         order.pickupVerifiedAt = new Date();
+        order.pickupCode = undefined; // Suppression immédiate du code vendeur consommé
         order.history.push({
           status: 'picked_up',
           comment: 'Colis récupérés par le livreur (Code de prise en charge validé). En cours de livraison vers le client.',

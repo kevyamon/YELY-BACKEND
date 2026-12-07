@@ -39,7 +39,12 @@ const completeRideSession = async (driverId, rideId, io, options = {}) => {
       const driver = await User.findById(driverId).session(session);
       const isDeliveryWithCode = ride.type === 'DELIVERY' && !!ride.orderId && !!options?.deliveryCode;
 
-      if (!isDeliveryWithCode && driver?.currentLocation?.coordinates) {
+      if (ride.type !== 'DELIVERY' && ride.completionCode) {
+        const submittedCompletion = String(options?.completionCode || '').trim();
+        if (!submittedCompletion || submittedCompletion !== String(ride.completionCode).trim()) {
+          throw new AppError('Code de fin de course invalide. Demandez les 4 chiffres au passager.', 400);
+        }
+      } else if (!isDeliveryWithCode && driver?.currentLocation?.coordinates) {
         const dist = calculateHaversineDistance(
           driver.currentLocation.coordinates,
           ride.destination.coordinates
@@ -50,8 +55,12 @@ const completeRideSession = async (driverId, rideId, io, options = {}) => {
         }
       }
 
+      // Suppression immédiate des codes de vérification dès clôture (économie stockage MongoDB)
       ride.status = 'completed';
       ride.completedAt = new Date();
+      ride.pickupCode = undefined;
+      ride.completionCode = undefined;
+      ride.codesGeneratedAt = undefined;
       await ride.save({ session });
       
       // Pooling check : ne repasser disponible que si aucune autre course active n'existe
@@ -95,6 +104,8 @@ const completeRideSession = async (driverId, rideId, io, options = {}) => {
           order.status = 'delivered';
           order.deliveredAt = Date.now();
           order.deliveryVerifiedAt = new Date();
+          order.pickupCode = undefined;
+          order.deliveryCode = undefined;
           order.cashCollectedByDriver = true;
           order.settlementStatus = 'pending';
           order.driver = ride.driver;

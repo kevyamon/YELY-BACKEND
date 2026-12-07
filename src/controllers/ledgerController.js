@@ -110,6 +110,7 @@ exports.settleLedgerWithCode = async (req, res, next) => {
     ledger.status = 'cleared';
     ledger.clearedAt = new Date();
     ledger.clearedBy = 'driver_code';
+    ledger.settlementCode = undefined;
     await ledger.save();
 
     let updatedDriverLedger = null;
@@ -135,6 +136,10 @@ exports.settleLedgerWithCode = async (req, res, next) => {
       if (updatedOrder) {
         updatedOrder.settlementStatus = 'cleared';
         updatedOrder.settledAt = new Date();
+        updatedOrder.settlementCode = undefined;
+        updatedOrder.pickupCode = undefined;
+        updatedOrder.deliveryCode = undefined;
+        updatedOrder.codesGeneratedAt = undefined;
         updatedOrder.history.push({
           status: updatedOrder.status,
           comment: `Reversement de ${ledger.amount} FCFA confirmé par code vendeur`,
@@ -211,6 +216,7 @@ exports.clearLedgerEntry = async (req, res, next) => {
     ledger.status = 'cleared';
     ledger.clearedAt = Date.now();
     ledger.clearedBy = req.user.role === 'seller' ? 'seller_manual' : 'admin';
+    ledger.settlementCode = undefined;
     await ledger.save();
 
     const driver = await User.findById(ledger.driver);
@@ -232,6 +238,10 @@ exports.clearLedgerEntry = async (req, res, next) => {
       if (updatedOrder) {
         updatedOrder.settlementStatus = 'cleared';
         updatedOrder.settledAt = new Date();
+        updatedOrder.settlementCode = undefined;
+        updatedOrder.pickupCode = undefined;
+        updatedOrder.deliveryCode = undefined;
+        updatedOrder.codesGeneratedAt = undefined;
         updatedOrder.history.push({
           status: updatedOrder.status,
           comment: `Reversement de ${ledger.amount} FCFA validé par le vendeur`,

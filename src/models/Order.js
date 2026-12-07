@@ -93,6 +93,7 @@ const orderSchema = new mongoose.Schema({
   settlementCode: { type: String, default: null },
   pickupVerifiedAt: { type: Date, default: null },
   deliveryVerifiedAt: { type: Date, default: null },
+  codesGeneratedAt: { type: Date, default: Date.now },
   cashCollectedByDriver: { type: Boolean, default: false },
   settlementStatus: {
     type: String,

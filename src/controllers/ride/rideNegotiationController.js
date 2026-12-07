@@ -46,7 +46,8 @@ const lockRide = async (req, res, next) => {
       origin: ride.origin,
       destination: ride.destination,
       forfait: ride.forfait,
-      passengersCount: ride.passengersCount
+      passengersCount: ride.passengersCount,
+      pickupCode: ride.pickupCode
     };
     io.to(ride.rider.toString()).emit('proposal_accepted', riderPayload);
  
@@ -241,7 +242,8 @@ const finalizeRide = async (req, res, next) => {
       }
 
       return successResponse(res, { 
-        status: 'accepted', 
+        status: 'accepted',
+        pickupCode: result.ride.pickupCode || undefined,
         driver: { 
           name: driver.name, 
           phone: driver.phone, 

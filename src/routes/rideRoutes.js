@@ -7,6 +7,7 @@ const validate = require('../middleware/validationMiddleware');
 const {
   requestRideSchema,
   rideActionSchema,
+  startRideSchema,
   submitPriceSchema,
   finalizeRideSchema,
   collectPointSchema,
@@ -34,7 +35,7 @@ router.post('/lock', protect, authorize('driver', 'superadmin'), requireActiveSu
 router.post('/propose', protect, authorize('driver', 'superadmin'), requireActiveSubscription, validate(submitPriceSchema), rideController.submitPrice);
 router.post('/finalize', protect, authorize('rider', 'seller', 'superadmin'), validate(finalizeRideSchema), rideController.finalizeRide);
 router.post('/arrived', protect, authorize('driver', 'superadmin'), requireActiveSubscription, validate(rideActionSchema), rideController.markAsArrived);
-router.post('/start', protect, authorize('driver', 'superadmin'), requireActiveSubscription, validate(rideActionSchema), rideController.startRide);
+router.post('/start', protect, authorize('driver', 'superadmin'), requireActiveSubscription, validate(startRideSchema), rideController.startRide);
 router.post('/complete', protect, authorize('driver', 'superadmin'), requireActiveSubscription, validate(completeRideSchema), rideController.completeRide);
 router.post('/collect-point', protect, authorize('driver', 'superadmin'), requireActiveSubscription, validate(collectPointSchema), rideController.collectPoint);
 

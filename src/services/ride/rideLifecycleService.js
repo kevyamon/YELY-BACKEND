@@ -126,6 +126,9 @@ const cancelRideAction = async (rideId, userId, userRole, reason, io = null) => 
 
   ride.status = 'cancelled';
   ride.cancellationReason = reason || 'Annulée manuellement';
+  ride.pickupCode = undefined;
+  ride.completionCode = undefined;
+  ride.codesGeneratedAt = undefined;
   await ride.save();
 
   if (ride.driver) {
@@ -149,6 +152,10 @@ const cancelRideAction = async (rideId, userId, userRole, reason, io = null) => 
       if (userRole === 'rider' || userRole === 'seller') {
         order.status = 'cancelled';
         order.cancelledAt = Date.now();
+        order.pickupCode = undefined;
+        order.deliveryCode = undefined;
+        order.settlementCode = undefined;
+        order.codesGeneratedAt = undefined;
         order.history.push({ status: 'cancelled', comment: 'Annulée par le client (livraison annulée)', timestamp: Date.now() });
         await order.save();
         logger.info(`[MARKETPLACE CANCEL] Commande ${order._id} annulée suite à annulation de course par le client.`);
@@ -279,7 +286,12 @@ const emergencyCancelUserRides = async (userId) => {
       $set: { 
         status: 'cancelled', 
         cancellationReason: 'Annulation systeme (Nettoyage d\'urgence)' 
-      } 
+      },
+      $unset: {
+        pickupCode: 1,
+        completionCode: 1,
+        codesGeneratedAt: 1
+      }
     }
   );
 

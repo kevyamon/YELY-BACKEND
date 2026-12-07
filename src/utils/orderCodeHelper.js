@@ -27,13 +27,19 @@ const generateDistinctOrderCodes = () => {
 const ensureOrderCodes = (order) => {
   if (!order) return false;
   let changed = false;
+  const terminalCancel = ['cancelled', 'cancelled_no_driver', 'rejected'].includes(order.status);
+  if (terminalCancel) return false;
 
-  if (!order.pickupCode) {
+  const isPickedUp = !!order.pickupVerifiedAt || ['picked_up', 'arrived', 'delivered'].includes(order.status);
+  const isDelivered = !!order.deliveryVerifiedAt || order.status === 'delivered';
+  const isSettled = order.settlementStatus === 'cleared';
+
+  if (!order.pickupCode && !isPickedUp) {
     order.pickupCode = generateFourDigitCode();
     changed = true;
   }
 
-  if (!order.deliveryCode) {
+  if (!order.deliveryCode && !isDelivered) {
     let code = generateFourDigitCode();
     while (code === order.pickupCode) {
       code = generateFourDigitCode();
@@ -42,7 +48,7 @@ const ensureOrderCodes = (order) => {
     changed = true;
   }
 
-  if (!order.settlementCode) {
+  if (!order.settlementCode && !isSettled) {
     let code = generateFourDigitCode();
     while (code === order.pickupCode || code === order.deliveryCode) {
       code = generateFourDigitCode();
@@ -52,6 +58,40 @@ const ensureOrderCodes = (order) => {
   }
 
   return changed;
+};
+
+const generateDistinctCompletionCode = (pickupCode) => {
+  let code = generateFourDigitCode();
+  while (pickupCode && code === String(pickupCode)) {
+    code = generateFourDigitCode();
+  }
+  return code;
+};
+
+const sanitizeRideForUser = (rideDoc, viewerRole = 'driver') => {
+  if (!rideDoc) return null;
+  const obj = typeof rideDoc.toObject === 'function' ? rideDoc.toObject() : { ...rideDoc };
+
+  if (viewerRole === 'admin' || viewerRole === 'superadmin') {
+    return obj;
+  }
+
+  if (viewerRole === 'rider' || viewerRole === 'seller') {
+    if (obj.status === 'accepted' || obj.status === 'arrived') {
+      delete obj.completionCode;
+    } else if (obj.status === 'in_progress') {
+      delete obj.pickupCode;
+    } else {
+      delete obj.pickupCode;
+      delete obj.completionCode;
+    }
+    return obj;
+  }
+
+  // Chauffeur / livreur : ne jamais exposer les codes secrets passager
+  delete obj.pickupCode;
+  delete obj.completionCode;
+  return obj;
 };
 
 const resolveOrderViewerRole = (order, user) => {
@@ -123,9 +163,11 @@ const buildSafeOrderSummary = (order) => {
 module.exports = {
   generateFourDigitCode,
   generateDistinctOrderCodes,
+  generateDistinctCompletionCode,
   ensureOrderCodes,
   resolveOrderViewerRole,
   sanitizeOrderForUser,
+  sanitizeRideForUser,
   sanitizeLedgerForUser,
   buildSafeOrderSummary
 };

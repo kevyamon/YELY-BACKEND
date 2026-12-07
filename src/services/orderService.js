@@ -155,6 +155,10 @@ const updateOrderStatus = async (orderId, status, comment, io, redisClient) => {
     );
   }
   else if (status === 'rejected') {
+    order.pickupCode = undefined;
+    order.deliveryCode = undefined;
+    order.settlementCode = undefined;
+    order.codesGeneratedAt = undefined;
     await sendNotification(
       order.customer._id, 
       'Commande refusée', 
@@ -183,6 +187,8 @@ const updateOrderStatus = async (orderId, status, comment, io, redisClient) => {
   }
   else if (status === 'delivered') {
     order.deliveredAt = Date.now();
+    order.pickupCode = undefined;
+    order.deliveryCode = undefined;
     order.cashCollectedByDriver = true;
     order.settlementStatus = 'pending';
     if (order.driver) {
@@ -277,6 +283,10 @@ const cancelOrder = async (orderId, customerUser, io) => {
 
   order.status = 'cancelled';
   order.cancelledAt = Date.now();
+  order.pickupCode = undefined;
+  order.deliveryCode = undefined;
+  order.settlementCode = undefined;
+  order.codesGeneratedAt = undefined;
   order.history.push({ status: 'cancelled', comment: 'Annulée par le client', timestamp: Date.now() });
   await order.save();
 

@@ -88,6 +88,21 @@ const collectPointSchema = z.object({
   .optional()
 });
 
+const startRideSchema = z.object({
+  rideId: z.string({
+    required_error: "L'identifiant de la course est manquant.",
+    invalid_type_error: "L'identifiant de la course est invalide."
+  })
+  .trim()
+  .regex(/^[0-9a-fA-F]{24}$/, 'Identifiant de course non reconnu.'),
+  pickupCode: z.string({
+    invalid_type_error: 'Le code de montée doit être composé de 4 chiffres.'
+  })
+  .trim()
+  .regex(/^\d{4}$/, 'Le code de montée doit contenir exactement 4 chiffres.')
+  .optional()
+});
+
 const completeRideSchema = z.object({
   rideId: z.string({
     required_error: "L'identifiant de la course est manquant.",
@@ -101,12 +116,19 @@ const completeRideSchema = z.object({
   .trim()
   .regex(/^\d{4}$/, 'Le code de livraison client doit contenir exactement 4 chiffres.')
   .optional(),
+  completionCode: z.string({
+    invalid_type_error: 'Le code de fin de course doit être composé de 4 chiffres.'
+  })
+  .trim()
+  .regex(/^\d{4}$/, 'Le code de fin de course doit contenir exactement 4 chiffres.')
+  .optional(),
   cashConfirmed: z.boolean().optional()
 });
 
 module.exports = {
   requestRideSchema,
   rideActionSchema,
+  startRideSchema,
   submitPriceSchema,
   finalizeRideSchema,
   collectPointSchema,

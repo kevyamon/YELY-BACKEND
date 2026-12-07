@@ -8,16 +8,28 @@ const User = require('../../models/User');
 const notificationService = require('../notificationService');
 const AppError = require('../../utils/AppError');
 const logger = require('../../config/logger');
+const { generateFourDigitCode } = require('../../utils/orderCodeHelper');
 
 const lockRideForNegotiation = async (rideId, driverId) => {
+  const existing = await Ride.findOne({ _id: rideId, status: 'searching' }).select('type').lean();
+  if (!existing) throw new AppError('Course indisponible ou deja prise.', 409);
+
+  const setUpdate = {
+    status: 'accepted',
+    driver: driverId,
+    acceptedAt: new Date()
+  };
+
+  if (existing.type !== 'DELIVERY') {
+    setUpdate.pickupCode = generateFourDigitCode();
+    setUpdate.codesGeneratedAt = new Date();
+  }
+
   const ride = await Ride.findOneAndUpdate(
     { _id: rideId, status: 'searching' },
-    { 
-      $set: { 
-        status: 'accepted', 
-        driver: driverId, 
-        acceptedAt: new Date() 
-      } 
+    {
+      $set: setUpdate,
+      $unset: { completionCode: 1 }
     },
     { new: true }
   );
@@ -119,6 +131,11 @@ const finalizeProposal = async (rideId, riderId, decision) => {
         ride.status = 'accepted';
         ride.price = ride.proposedPrice;
         ride.acceptedAt = new Date();
+        if (ride.type !== 'DELIVERY') {
+          ride.pickupCode = generateFourDigitCode();
+          ride.completionCode = undefined;
+          ride.codesGeneratedAt = new Date();
+        }
         await ride.save({ session });
         
         const userRepository = require('../../repositories/userRepository');
