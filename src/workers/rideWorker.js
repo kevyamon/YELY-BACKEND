@@ -75,10 +75,12 @@ const startRideWorker = (io) => {
     }
   };
 
-  // Purge 24h des codes de verification sur courses et livraisons (garde l'historique intact)
+  // Purge securisee : ne supprime jamais les codes d'une course ou commande encore active
   const purgeExpiredCodes = async () => {
     try {
       const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+      const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+      const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
 
       const rideRes = await Ride.updateMany(
         {
@@ -89,8 +91,13 @@ const startRideWorker = (io) => {
           $and: [
             {
               $or: [
-                { codesGeneratedAt: { $lt: twentyFourHoursAgo } },
-                { codesGeneratedAt: { $exists: false }, createdAt: { $lt: twentyFourHoursAgo } },
+                {
+                  status: { $in: ['completed', 'cancelled'] },
+                  updatedAt: { $lt: twentyFourHoursAgo },
+                },
+                {
+                  updatedAt: { $lt: sevenDaysAgo },
+                },
               ],
             },
           ],
@@ -109,8 +116,13 @@ const startRideWorker = (io) => {
           $and: [
             {
               $or: [
-                { codesGeneratedAt: { $lt: twentyFourHoursAgo } },
-                { codesGeneratedAt: { $exists: false }, createdAt: { $lt: twentyFourHoursAgo } },
+                {
+                  status: { $in: ['delivered', 'cancelled', 'cancelled_no_driver', 'rejected'] },
+                  updatedAt: { $lt: twentyFourHoursAgo },
+                },
+                {
+                  updatedAt: { $lt: thirtyDaysAgo },
+                },
               ],
             },
           ],
@@ -124,11 +136,9 @@ const startRideWorker = (io) => {
       const orderSettlementRes = await Order.updateMany(
         {
           settlementCode: { $exists: true, $ne: null },
+          status: { $in: ['delivered', 'cancelled', 'cancelled_no_driver', 'rejected'] },
           settlementStatus: { $ne: 'pending' },
-          $or: [
-            { codesGeneratedAt: { $lt: twentyFourHoursAgo } },
-            { codesGeneratedAt: { $exists: false }, createdAt: { $lt: twentyFourHoursAgo } },
-          ],
+          updatedAt: { $lt: twentyFourHoursAgo },
         },
         {
           $unset: { settlementCode: 1, codesGeneratedAt: 1 },

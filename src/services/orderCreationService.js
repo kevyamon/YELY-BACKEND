@@ -86,6 +86,7 @@ const createOrder = async (customerId, customerName, orderData, io) => {
     pickupCode: codes.pickupCode,
     deliveryCode: codes.deliveryCode,
     settlementCode: codes.settlementCode,
+    codesGeneratedAt: new Date(),
     settlementStatus: 'none',
     history: [{ status: 'pending', comment: 'Commande effectuée' }]
   });

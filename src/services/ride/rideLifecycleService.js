@@ -13,7 +13,7 @@ const logger = require('../../config/logger');
 
 // Modules modularisés
 const rideHelpers = require('./rideHelpers');
-const { buildSafeOrderSummary } = require('../../utils/orderCodeHelper');
+const { buildSafeOrderSummary, ensureOrderCodes } = require('../../utils/orderCodeHelper');
 const rideDispatchService = require('./rideDispatchService');
 const rideNegotiationService = require('./rideNegotiationService');
 
@@ -164,6 +164,7 @@ const cancelRideAction = async (rideId, userId, userRole, reason, io = null) => 
         order.driver = null;
         order.deliveryRideId = null;
         order.deliveryRetryCount = 0;
+        ensureOrderCodes(order);
         await order.save();
         
         try {

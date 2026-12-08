@@ -7,7 +7,7 @@ const User = require('../../models/User');
 const redis = require('../../config/redis');
 const notificationService = require('../notificationService');
 const logger = require('../../config/logger');
-const { buildSafeOrderSummary } = require('../../utils/orderCodeHelper');
+const { buildSafeOrderSummary, ensureOrderCodes } = require('../../utils/orderCodeHelper');
 
 const retryDeliverySearch = async (io, orderId) => {
   try {
@@ -23,6 +23,7 @@ const retryDeliverySearch = async (io, orderId) => {
     }
 
     order.status = 'searching';
+    ensureOrderCodes(order);
     order.history.push({
       status: 'searching',
       comment: `Relance automatique de la recherche de livreur (Tentative ${order.deliveryRetryCount + 1}/3)`,
